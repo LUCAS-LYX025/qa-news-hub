@@ -439,7 +439,7 @@ add("GET", "/articles/:id/attribution", (p) => {
   const a = findArticle(p.id);
   if (!a) throw notFound();
   const att = a.attribution || { author: a.author, url: a.source_url, note: "", declare_original: false };
-  return { attribution: att, snippet: attributionBlock(a, { declare_original: att.declare_original }) };
+  return { attribution: att, snippet: attributionBlock(a, att) };
 });
 add("POST", "/articles/:id/attribution", (p, body) => {
   const a = findArticle(p.id);
@@ -451,7 +451,7 @@ add("POST", "/articles/:id/attribution", (p, body) => {
     declare_original: !!body?.declare_original,
   };
   setAttribution(a.id, att);
-  return { attribution: att, snippet: attributionBlock(a, { declare_original: att.declare_original }) };
+  return { attribution: att, snippet: attributionBlock(a, att) };
 });
 add("POST", "/articles", (_p, body) =>
   addArticle({
