@@ -578,14 +578,16 @@ add("GET", "/export/markdown", (_p, _b, q) => {
   const parts = [
     "# QA News Hub · 二创成果导出",
     "",
-    `> 导出时间：${new Date().toISOString()}　共 ${arts.length} 篇文章`,
+    `> 导出时间：${new Date().toISOString()}`,
     "",
   ];
   let count = 0;
+  let exportedArticles = 0;
   for (const a of arts) {
     let versions = a.versions || [];
     if (onlyPublished) versions = versions.filter((v) => v.publish_status === "published");
     if (!versions.length) continue;
+    exportedArticles++;
     parts.push(`---`, "", `## ${a.title}`, "");
     parts.push(`- 原文：${a.source_url || "站内/手动录入"}`);
     parts.push(`- 来源：${a.source_name} · ${a.author}`);
@@ -611,7 +613,7 @@ add("GET", "/export/markdown", (_p, _b, q) => {
     if (att?.note) parts.push(`> ${att.note}`);
     parts.push("");
   }
-  return { markdown: parts.join("\n"), article_count: arts.length, version_count: count, only_published: onlyPublished };
+  return { markdown: parts.join("\n"), article_count: exportedArticles, version_count: count, only_published: onlyPublished };
 });
 
 // ---------------- 调度：订阅源定时采集 ----------------
