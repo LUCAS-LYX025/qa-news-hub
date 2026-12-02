@@ -19,11 +19,6 @@ server/.scheduler.lock
 .launchd-dev.log
 npm-debug.log*
 
-# 忽略 E2E 产物
-test-results/
-playwright-report/
-e2e/report/
-
 # 忽略系统文件
 .DS_Store
 **/.DS_Store
