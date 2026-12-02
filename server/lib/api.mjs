@@ -26,6 +26,10 @@ import {
 
 loadStore();
 
+// 本模块是 ES Module，没有 __dirname。使用独立名称避免与 Vite 打包配置时
+// 注入的 __dirname shim 重名（开发模式下 api.mjs 会被打进 vite.config 产物）。
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
 // 资讯流只保留评分大于 60 的内容。所有抓取入口与订阅配置共用该下限，
 // 避免手工添加或接口调用绕过订阅页的质量要求。
 export const MIN_CRAWL_QUALITY = 61;
@@ -624,7 +628,7 @@ export function startScheduler(intervalMs = 60000) {
   // 跨进程文件锁：确保全局只有一个 dev/后端实例在跑定时采集。
   // 否则多个 vite 实例（各自 startScheduler）会并发采集、互相看不到对方已写入的文章，
   // 导致同一篇文章被重复入库。dev server 正常退出会删锁；崩溃则用陈旧时间兜底清理。
-  const LOCK = path.join(__dirname, "..", ".scheduler.lock");
+  const LOCK = path.join(MODULE_DIR, "..", ".scheduler.lock");
   try {
     if (fs.existsSync(LOCK)) {
       const age = Date.now() - fs.statSync(LOCK).mtimeMs;
