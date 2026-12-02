@@ -25,6 +25,8 @@ export default function SubmitPage() {
   // crawl
   const [url, setUrl] = useState("");
   const [force, setForce] = useState(false);
+  // 质量门槛：默认 61（推荐值），可按自己的标准调低/调高；0 表示不设门槛
+  const [minQuality, setMinQuality] = useState(61);
   // batch
   const [urlsText, setUrlsText] = useState("");
   const [batchResult, setBatchResult] = useState<CrawlResultItem[] | null>(null);
@@ -50,7 +52,7 @@ export default function SubmitPage() {
     setMsg(null);
     setLoading(true);
     try {
-      const a = await crawlArticle(url.trim(), category, parsedTags(), force);
+      const a = await crawlArticle(url.trim(), category, parsedTags(), force, minQuality);
       setMsg({ type: "ok", text: `抓取成功，质量分 ${a.quality_score ?? "-"}：${a.title}` });
       setTimeout(() => navigate(`/article/${a.id}`), 900);
     } catch (err) {
@@ -75,7 +77,7 @@ export default function SubmitPage() {
     }
     setLoading(true);
     try {
-      const r = await crawlBatch(urls, category, parsedTags(), force);
+      const r = await crawlBatch(urls, category, parsedTags(), force, minQuality);
       setBatchResult(r.results);
       setBatchSummary(r.summary);
       setMsg({
@@ -118,6 +120,32 @@ export default function SubmitPage() {
       mode === m ? "bg-amber-500 text-white" : "bg-white border border-slate-200 text-slate-600"
     );
 
+  // 质量门槛输入：0~100，默认 61。低于 61 会给出提示，说明这是「放宽标准」。
+  const qualityField = (
+    <div>
+      <label className="text-sm text-slate-600" title="低于该质量分的文章会被拦截；0 表示不设门槛">
+        质量门槛
+      </label>
+      <input
+        type="number"
+        min={0}
+        max={100}
+        className={field}
+        value={minQuality}
+        onChange={(e) => setMinQuality(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+      />
+      <div className="mt-1 text-[11px] leading-relaxed text-slate-400">
+        {minQuality > 61
+          ? `比推荐值 61 更严格，只收 ≥${minQuality} 分`
+          : minQuality === 61
+          ? "推荐值，兼顾数量与质量"
+          : minQuality === 0
+          ? "不设门槛，全部收录（建议后再人工筛选）"
+          : `低于推荐值 61，会收录更多但质量参差`}
+      </div>
+    </div>
+  );
+
   return (
     <div>
       <h1 className="text-2xl font-bold text-slate-900 mb-1">添加资讯</h1>
@@ -150,7 +178,7 @@ export default function SubmitPage() {
               <label className="text-sm text-slate-600">文章链接</label>
               <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://blog.csdn.net/..." />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="text-sm text-slate-600">分类</label>
                 <select className={field} value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -163,6 +191,7 @@ export default function SubmitPage() {
                 <label className="text-sm text-slate-600">标签（逗号分隔，可选）</label>
                 <input className={field} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Playwright, 性能" />
               </div>
+              {qualityField}
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer w-fit" title="勾选后即使被识别为列表页、判定重复或质量分低于门槛，也强制收录">
               <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} className="h-4 w-4 accent-amber-500" />
@@ -186,7 +215,7 @@ export default function SubmitPage() {
                 placeholder={"https://blog.csdn.net/xxx\nhttps://juejin.cn/post/xxx\nhttps://www.cnblogs.com/xxx"}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="text-sm text-slate-600">分类</label>
                 <select className={field} value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -199,6 +228,7 @@ export default function SubmitPage() {
                 <label className="text-sm text-slate-600">标签（可选）</label>
                 <input className={field} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="批量采集" />
               </div>
+              {qualityField}
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer w-fit" title="勾选后即使被判重复或质量分低于门槛，也强制收录">
               <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} className="h-4 w-4 accent-amber-500" />

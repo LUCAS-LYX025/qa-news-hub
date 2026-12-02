@@ -63,7 +63,7 @@ export default function SubscriptionsPage() {
     }
     setAddingRec(r.url);
     try {
-      await createSubscription({ url: r.url, name: r.name, category: r.category, min_quality: 61 });
+      await createSubscription({ url: r.url, name: r.name, category: r.category, min_quality: minQuality });
       load();
       setMsg({ type: "ok", text: `已添加推荐订阅源：${r.name}` });
     } catch (err: any) {
@@ -172,7 +172,7 @@ export default function SubscriptionsPage() {
               <input type="number" min={1} max={20} className={field} value={maxPerRun} onChange={(e) => setMaxPerRun(Number(e.target.value))} />
             </div>
             <div>
-              <label className="text-sm text-slate-600" title="低于该质量分的文章会被自动丢弃">
+              <label className="text-sm text-slate-600" title="低于该质量分的文章会被自动丢弃；可按自己的标准调低或调高">
                 质量门槛
               </label>
               <input
@@ -181,8 +181,17 @@ export default function SubscriptionsPage() {
                 max={100}
                 className={field}
                 value={minQuality}
-                onChange={(e) => setMinQuality(Number(e.target.value))}
+                onChange={(e) => setMinQuality(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
               />
+              <div className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                {minQuality > 61
+                  ? `比推荐值 61 更严格，只收 ≥${minQuality} 分`
+                  : minQuality === 61
+                  ? "推荐值，兼顾数量与质量"
+                  : minQuality === 0
+                  ? "不设门槛，全部收录（建议后再人工筛选）"
+                  : "低于推荐值 61，会收录更多但质量参差"}
+              </div>
             </div>
           </div>
         </div>

@@ -267,15 +267,15 @@ export const createArticle = (payload: Partial<Article>) =>
   request<Article>("/articles", { method: "POST", body: JSON.stringify(payload) });
 
 // 抓取（单篇 / 批量）
-export const crawlArticle = (url: string, category?: string, tags: string[] = [], force = false) =>
+export const crawlArticle = (url: string, category?: string, tags: string[] = [], force = false, minQuality?: number) =>
   request<Article>("/articles/crawl", {
     method: "POST",
-    body: JSON.stringify({ url, category, tags, force }),
+    body: JSON.stringify({ url, category, tags, force, min_quality: minQuality }),
   });
-export const crawlBatch = (urls: string[], category?: string, tags: string[] = [], force = false) =>
+export const crawlBatch = (urls: string[], category?: string, tags: string[] = [], force = false, minQuality?: number) =>
   request<CrawlBatchResult>("/articles/crawl-batch", {
     method: "POST",
-    body: JSON.stringify({ urls, category, tags, force }),
+    body: JSON.stringify({ urls, category, tags, force, min_quality: minQuality }),
   });
 export const dedupCheck = (url: string) =>
   request<{ duplicate: boolean; existing: { id: string; title: string } | null }>("/dedup-check", {
@@ -315,7 +315,12 @@ export const setAttribution = (id: string, payload: { author?: string; url?: str
   request<AttributionResult>(`/articles/${id}/attribution`, { method: "POST", body: JSON.stringify(payload) });
 export const fetchRecommendedSources = () => request<RecommendedSource[]>(`/recommended-sources`);
 export const fetchFeatures = () =>
-  request<{ local_llm: boolean; local_llm_url: string | null; free_translate: boolean }>(`/features`);
+  request<{
+    local_llm: boolean;
+    local_llm_url: string | null;
+    free_translate: boolean;
+    quality?: { default: number; min: number; max: number };
+  }>(`/features`);
 
 // 订阅源（定时采集）
 export const fetchSubscriptions = () => request<Subscription[]>("/subscriptions");
