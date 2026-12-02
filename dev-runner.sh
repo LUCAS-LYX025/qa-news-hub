@@ -9,6 +9,17 @@
 # =============================================================================
 cd "$(dirname "$0")" || exit 1
 
+# -----------------------------------------------------------------------------
+# 自动探测 node：WorkBuddy 管理的版本目录会随升级变化（如 22.22.2-3 → -6），
+# 写死路径会导致 launchd 自启时找不到 npm。这里动态取最新的 bin 目录。
+# 同时把 brew / 系统路径作为兜底，保证换机器也能跑。
+# -----------------------------------------------------------------------------
+NODE_BIN="$(ls -d "$HOME"/.workbuddy/binaries/node/versions/*/bin 2>/dev/null | tail -1)"
+if [ -n "$NODE_BIN" ] && [ -x "$NODE_BIN/node" ]; then
+  export PATH="$NODE_BIN:$PATH"
+fi
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
 PORT=5173
 while true; do
   if ! lsof -ti tcp:$PORT >/dev/null 2>&1; then
