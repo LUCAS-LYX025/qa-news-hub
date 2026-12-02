@@ -2,6 +2,8 @@
 
 > 一个面向测试 / QA 工程师的资讯聚合与内容再创作工作台。自动从订阅源抓取优质文章，做质量评分、去重、摘要与分类，并提供一套完整的「二创改写 → 原创度查重 → 署名 → 多平台发布」流水线。
 
+> **文档入口：[设计决策](DESIGN.md) · [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全策略](SECURITY.md)**
+
 <p align="center">
   <img src="https://img.shields.io/badge/React-18-blue" alt="React 18">
   <img src="https://img.shields.io/badge/Vite-6-646CFF" alt="Vite 6">
@@ -9,6 +11,8 @@
   <img src="https://img.shields.io/badge/Node.js-18%2B-339933" alt="Node.js">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
+
+**[快速开始](#快速开始)** | [功能](#它能做什么) | [架构](#技术栈) | [API](#api-概览) | [设计决策](DESIGN.md) | [Issues](https://github.com/LUCAS-LYX025/qa-news-hub/issues) | [Releases](https://github.com/LUCAS-LYX025/qa-news-hub/releases)
 
 ---
 
@@ -41,6 +45,50 @@
 - 收藏：卡片与详情页一键收藏，作为「稍后读」清单
 - 数据备份：一键导出 JSON 全量快照（文章 + 版本 + 署名 + 订阅源）
 - 二创成果导出：一键把成稿 + 署名打包为 Markdown，可「仅导出已发布」版本归档
+
+---
+
+## 核心理念
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**🔎 只收好内容**
+
+**采集不是越多越好，门槛挡在入口。**
+
+- URL 归一化去重，追踪参数不产生重复文章
+- 统一 61 分质量门槛，低分与列表页不入库
+- 标题相似度二次判重，避免换链接的重复转载
+
+</td>
+<td width="33%" valign="top">
+
+**✍️ 改写可追溯**
+
+**二创不是生成完就结束，过程要能验证。**
+
+- 多版本并存，随时切换激活
+- 字符二元组 Jaccard 量化改写效果
+- 代码 / URL / 版本号打码保护，改错可还原
+- 来源署名随成稿走，合规不靠口头
+
+</td>
+<td width="33%" valign="top">
+
+**📦 零配置本地用**
+
+**克隆下来一条命令就跑，不绑任何厂商。**
+
+- 内存 + JSON 文件持久化，无需数据库
+- 免费翻译逐级回退，可选本地 Ollama
+- 开发 / 独立后端两条启动路径共用一套逻辑
+- 成果可导出 JSON / Markdown，数据在自己手里
+
+</td>
+</tr>
+</table>
 
 ---
 
@@ -186,15 +234,119 @@ GET    /export/markdown                二创成果导出（?status=published �
 
 ---
 
-## 说明与限制
+## 数据在哪里？
 
-- **数据持久化**：内存 + JSON 文件，适合本地演示；并发写入通过去重兜底与调度器文件锁防护，但不适合高并发生产环境。
-- **抓取依赖目标站点 HTML**：站点改版或反爬可能导致个别源失效；采集失败会在订阅源状态里体现。
-- **改写能力**：默认本地启发式（确定性、保护代码 / URL / 版本号），对短篇或术语密集中文的相似度下降有限；接入本地大模型可显著改善。转载内容请务必保留来源署名，尊重版权。
-- **登录为演示用途**：账号信息硬编码在后端，请勿直接暴露到公网作为真实认证使用。
+一句话：**默认全在你自己的机器上，没有后台服务器，也不会把你的文章偷偷传走。**
+
+- **本地运行**：文章、二创版本、署名、订阅源都存在内存与 `server/data.json`（已在 `.gitignore` 中）。不登录、不联网也能看已采集的内容。
+- **采集**：抓取请求由你的机器直接发往订阅源 / 你粘贴的 URL；遵守目标站点的 `robots.txt` 与服务条款，只采集你有权访问的内容。
+- **翻译 / 大模型**：配了 Key 或启用在线翻译时，被翻译 / 改写的文本会发给你所选的服务端（免费翻译端点 / DeepL / 百度 / 本地 Ollama）。介意的话用 `DISABLE_FREE_TRANSLATE=1` 关闭，或改用本地 Ollama。
+- **API Key**：只放在本地 `.env`（已忽略），仓库只有 `.env.example` 模板，不会误提交。
+- **遥测**：**没有埋点、没有崩溃上报、没有分析收集**。除你主动调用的翻译 / 大模型接口外，应用不会向外发起数据流。
+
+| 你的操作 | 数据去哪 |
+| --- | --- |
+| 看资讯流 / 二创 / 查重 / 收藏 | 只在本机内存与 `data.json`，不出网 |
+| 抓取订阅源 / 粘贴 URL | 请求发往目标站点 |
+| 在线翻译 / 本地大模型改写 | 文本发给你所选的服务端（本地 Ollama 则不出机） |
+| 导出 JSON / Markdown | 直接落到你自己的浏览器 |
 
 ---
 
-## License
+## 常见问题
+
+<details>
+<summary><b>一个人用，会不会太重？</b></summary>
+
+不会。一条 `npm run dev` 就能在本机跑起来，没有账号注册、没有团队配置。演示账号登录后即可用全部功能。
+
+</details>
+
+<details>
+<summary><b>为什么有些文章抓不进来？</b></summary>
+
+有三道拦截：低于 61 分质量门槛、识别为列表页、与已有文章重复（URL 归一化或标题高度相似）。批量抓取的结果里会给出每条的失败原因与代码，可据此判断是站点改版还是确实不达标。
+
+</details>
+
+<details>
+<summary><b>没有 API Key 能用吗？</b></summary>
+
+能。翻译默认走免费在线端点逐级回退，改写默认用本地启发式，都不需要 Key。想更强可配置本地 Ollama 或 DeepL / 百度翻译，见[配置](#配置)。
+
+</details>
+
+<details>
+<summary><b>刷新后要重新登录吗？</b></summary>
+
+不用。token 存在浏览器本地并在刷新后异步校验，校验完成前会等待而不是直接跳登录页。
+
+</details>
+
+<details>
+<summary><b>能当公网服务给别人用吗？</b></summary>
+
+不建议。登录是硬编码的演示账号，没有真实认证与多用户隔离；定位是本地工作流验证。若要对外部署，请先阅读[安全策略](SECURITY.md)。
+
+</details>
+
+---
+
+## 路线图
+
+| 状态 | 事项 |
+| --- | --- |
+| ✅ 已完成 | 订阅采集、质量评分、去重、摘要、分类与多维度筛选 |
+| ✅ 已完成 | 二创工作台：AI 改写、多版本、原创度查重、来源署名 |
+| ✅ 已完成 | 发布状态闭环、我的工作台（收藏 / 稍后读 / 已发布）、JSON / Markdown 导出 |
+| ✅ 已完成 | 免费翻译回退与可选本地 Ollama、macOS 一键启动与自愈监督 |
+| 进行中 | 采集可观测性（失败原因 / 历史 / 健康度）、评分可校准 |
+| 计划中 | 查重可视化（高亮重复片段）、改写前后 diff、保存的筛选视图（欢迎在 Issues 提需求） |
+
+---
+
+## 社区
+
+- **问题反馈与功能建议**：[GitHub Issues](https://github.com/LUCAS-LYX025/qa-news-hub/issues)
+- **代码与文档**：[Pull Requests](https://github.com/LUCAS-LYX025/qa-news-hub/pulls)
+- **更新日志**：[Releases](https://github.com/LUCAS-LYX025/qa-news-hub/releases)
+
+## 参与贡献
+
+欢迎提交 Issue、文档和代码。开始前请先读[行为准则](CODE_OF_CONDUCT.md)和[贡献指南](CONTRIBUTING.md)。
+
+1. Fork 仓库，从最新 `main` 新建分支，按项目约定提交改动。
+2. 跑一遍 `npm run check` 与 `npm run build`，确认没有回归。
+3. 发起 Pull Request，说明改了什么、为什么、怎么验证的。
+
+<details>
+<summary>开发者指南</summary>
+
+| 想做什么 | 看这里 |
+| --- | --- |
+| 改资讯流 / 筛选 / 工作台视图 | `src/pages/FeedPage.tsx` |
+| 改二创工作台 / 发布状态 | `src/pages/RewriteWorkbenchPage.tsx` |
+| 加 REST 路由 / 采集调度 | `server/lib/api.mjs` |
+| 改质量评分 / 改写 / 查重 / 署名 | `server/lib/analyze.mjs` |
+| 改数据模型 / 持久化 | `server/lib/store.mjs` |
+| 理解「为什么这么设计」 | [DESIGN.md](DESIGN.md) |
+
+</details>
+
+### 贡献者
+
+<a href="https://github.com/LUCAS-LYX025/qa-news-hub/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=LUCAS-LYX025/qa-news-hub" alt="Contributors" />
+</a>
+
+## 安全
+
+发现安全问题，请不要在公开 Issue 里披露，按 [SECURITY.md](SECURITY.md) 通过 GitHub 私密漏洞报告提交（[打开表单](https://github.com/LUCAS-LYX025/qa-news-hub/security/advisories/new)）。演示账号请勿暴露到公网，抓取请遵守目标站点条款，详见安全策略。
+
+## 许可与致谢
+
+本项目采用 [MIT License](LICENSE) 发布，可自由使用、修改与商用，只需保留版权声明。行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)，贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)，设计决策见 [DESIGN.md](DESIGN.md)。
+
+感谢 React、Vite、Ant Design、cheerio 等开源项目，以及 Google / DeepL / MyMemory 提供的免费翻译端点。列在这里不代表这些项目为本项目背书。
 
 [MIT](LICENSE) © 2026 LUCAS-LYX025
