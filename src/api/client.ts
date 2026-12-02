@@ -24,6 +24,7 @@ export interface Article {
   published_at: string;
   // 分析能力
   quality_score?: number | null;
+  quality_feedback?: "good" | "misjudged" | null;
   quality_reasons?: string[];
   keywords?: string[];
   summary_source?: string;
@@ -55,11 +56,18 @@ export interface ArticleVersion {
   publish_platform?: string;
   published_at?: string | null;
 }
+export interface OriginalityHighlight {
+  start: number;
+  end: number;
+  text: string;
+}
 export interface OriginalityResult {
   similarity: number;
   similar: boolean;
   flagged: boolean;
   base: string;
+  highlights?: OriginalityHighlight[];
+  checked_text?: string;
 }
 export interface AttributionResult {
   attribution: { author?: string; url?: string; note?: string; declare_original?: boolean };
@@ -116,6 +124,26 @@ export interface Subscription {
   last_run_at: string | null;
   last_status: string | null;
   collected_count: number;
+  run_history?: SubscriptionRun[];
+  consecutive_failures?: number;
+  auto_paused?: boolean;
+  health?: {
+    runs: number;
+    successes: number;
+    success_rate: number | null;
+    consecutive_failures: number;
+    auto_paused: boolean;
+  };
+}
+export interface SubscriptionRun {
+  at: string;
+  ok: boolean;
+  reason: string;
+  added: number;
+  skipped: number;
+  low_quality: number;
+  failed: number;
+  duration_ms: number;
 }
 export interface CrawlResultItem {
   url: string;
@@ -259,6 +287,9 @@ export const dedupCheck = (url: string) =>
 export const resummarize = (id: string, sentences = 3) =>
   request<Article>(`/articles/${id}/summarize`, { method: "POST", body: JSON.stringify({ sentences }) });
 export const rescore = (id: string) => request<Article>(`/articles/${id}/rescore`, { method: "POST" });
+/** 人工质量校准：good=好文 / misjudged=误判（可带目标分）/ null=清除 */
+export const setQualityFeedback = (id: string, payload: { feedback: "good" | "misjudged" | null; score?: number }) =>
+  request<Article>(`/articles/${id}/quality-feedback`, { method: "POST", body: JSON.stringify(payload) });
 
 // 二创：AI 改写 / 版本 / 查重 / 署名
 export const rewriteArticleReq = (id: string, payload: { intensity?: string; style?: string; protect?: string[]; template?: string; custom_prompt?: string }) =>

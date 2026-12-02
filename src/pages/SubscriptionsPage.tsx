@@ -29,6 +29,7 @@ export default function SubscriptionsPage() {
   const [minQuality, setMinQuality] = useState(61);
   const [recs, setRecs] = useState<RecommendedSource[]>([]);
   const [addingRec, setAddingRec] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   // 与后端 normalizeUrl 对齐：去协议/末尾斜杠、小写主机，用于判断推荐源是否已添加
   const normUrl = (raw: string) => {
@@ -225,40 +226,93 @@ export default function SubscriptionsPage() {
         <div className="text-center py-12 text-slate-400">还没有订阅源，添加一个列表页试试</div>
       ) : (
         <div className="space-y-3">
-          {subs.map((s) => (
-            <div key={s.id} className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Rss className="h-4 w-4 text-amber-500" />
-                    <span className="font-semibold text-slate-900 truncate">{s.name}</span>
-                    <span className={cn("text-[11px] px-2 py-0.5 rounded-full", s.enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500")}>
-                      {s.enabled ? "运行中" : "已暂停"}
-                    </span>
+          {subs.map((s) => {
+            const h = s.health;
+            const rate = h?.success_rate;
+            const rateCls = rate === null || rate === undefined
+              ? "bg-slate-100 text-slate-500"
+              : rate >= 80
+              ? "bg-emerald-50 text-emerald-700"
+              : rate >= 50
+              ? "bg-amber-50 text-amber-700"
+              : "bg-red-50 text-red-700";
+            const isOpen = expanded === s.id;
+            return (
+              <div key={s.id} className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Rss className="h-4 w-4 text-amber-500" />
+                      <span className="font-semibold text-slate-900 truncate">{s.name}</span>
+                      <span className={cn("text-[11px] px-2 py-0.5 rounded-full", s.enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500")}>
+                        {s.enabled ? "运行中" : "已暂停"}
+                      </span>
+                      {h && h.runs > 0 && (
+                        <span className={cn("text-[11px] px-2 py-0.5 rounded-full", rateCls)} title="最近采集成功率">
+                          成功率 {rate}% ({h.successes}/{h.runs})
+                        </span>
+                      )}
+                      {h?.auto_paused && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-red-700" title="连续失败达阈值，已自动暂停">
+                          连续失败 {h.consecutive_failures} 次·自动暂停
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1 truncate">{s.url}</div>
+                    <div className="text-xs text-slate-400 mt-1">
+                      每 {s.interval_minutes} 分钟 · 每次最多 {s.max_per_run} 篇 · 质量门槛 {s.min_quality ?? 61} 分 · 已采集{" "}
+                      {s.collected_count || 0} 篇
+                    </div>
+                    <div className="text-xs text-slate-400 mt-0.5">
+                      上次：{s.last_run_at ? formatDate(s.last_run_at) : "从未"}{s.last_status ? ` · ${s.last_status}` : ""}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">{s.url}</div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    每 {s.interval_minutes} 分钟 · 每次最多 {s.max_per_run} 篇 · 质量门槛 {s.min_quality ?? 61} 分 · 已采集{" "}
-                    {s.collected_count || 0} 篇
-                  </div>
-                  <div className="text-xs text-slate-400 mt-0.5">
-                    上次：{s.last_run_at ? formatDate(s.last_run_at) : "从未"}{s.last_status ? ` · ${s.last_status}` : ""}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button onClick={() => run(s.id)} disabled={running === s.id} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50" title="立即采集">
+                      {running === s.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                    </button>
+                    <button onClick={() => toggle(s)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm hover:bg-slate-50">
+                      {s.enabled ? "暂停" : "启用"}
+                    </button>
+                    <button
+                      onClick={() => setExpanded(isOpen ? null : s.id)}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 text-xs hover:bg-slate-50"
+                      title="查看采集历史"
+                    >
+                      {isOpen ? "收起" : `历史(${s.run_history?.length || 0})`}
+                    </button>
+                    <button onClick={() => remove(s.id)} className="p-2 rounded-lg border border-slate-200 hover:bg-red-50" title="删除">
+                      <Trash2 className="h-4 w-4 text-red-500" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button onClick={() => run(s.id)} disabled={running === s.id} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50" title="立即采集">
-                    {running === s.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                  </button>
-                  <button onClick={() => toggle(s)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm hover:bg-slate-50">
-                    {s.enabled ? "暂停" : "启用"}
-                  </button>
-                  <button onClick={() => remove(s.id)} className="p-2 rounded-lg border border-slate-200 hover:bg-red-50" title="删除">
-                    <Trash2 className="h-4 w-4 text-red-500" />
-                  </button>
-                </div>
+                {isOpen && (
+                  <div className="mt-3 pt-3 border-t border-slate-100">
+                    {!s.run_history?.length ? (
+                      <div className="text-xs text-slate-400">还没有采集记录</div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-56 overflow-auto">
+                        {s.run_history.map((r, i) => (
+                          <div key={i} className="flex items-center gap-2 text-xs">
+                            <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", r.ok ? "bg-emerald-500" : "bg-red-500")} />
+                            <span className="text-slate-400 shrink-0">{formatDate(r.at)}</span>
+                            <span className={cn("shrink-0", r.ok ? "text-emerald-700" : "text-red-600")}>
+                              {r.ok ? `+${r.added} 篇` : "失败"}
+                            </span>
+                            <span className="text-slate-400 truncate">
+                              {r.ok
+                                ? `重复 ${r.skipped} · 低质 ${r.low_quality} · 单条失败 ${r.failed} · ${r.duration_ms}ms`
+                                : r.reason}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

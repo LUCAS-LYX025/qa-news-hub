@@ -126,6 +126,8 @@ function seedArticles() {
       active_version: null,
       attribution: null,
       favorite: false,
+      // 质量校准：人工反馈（good / misjudged / null）
+      quality_feedback: null,
       ...a,
     };
   });
@@ -151,6 +153,15 @@ export function loadStore() {
       const raw = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
       state.articles = Array.isArray(raw.articles) ? raw.articles : [];
       state.subscriptions = Array.isArray(raw.subscriptions) ? raw.subscriptions : [];
+      // 历史数据补齐新增字段默认值，免迁移
+      for (const a of state.articles) {
+        if (a.quality_feedback === undefined) a.quality_feedback = null;
+      }
+      for (const s of state.subscriptions) {
+        if (!Array.isArray(s.run_history)) s.run_history = [];
+        if (typeof s.consecutive_failures !== "number") s.consecutive_failures = 0;
+        if (typeof s.auto_paused !== "boolean") s.auto_paused = false;
+      }
       console.log(`[store] 已加载 ${state.articles.length} 篇文章、${state.subscriptions.length} 个订阅源`);
       return;
     }
@@ -317,12 +328,47 @@ export function addSubscription(s) {
     last_run_at: null,
     last_status: null,
     collected_count: 0,
+    // 采集可观测性：最近 N 次运行历史、连续失败次数、是否被自动暂停
+    run_history: [],
+    consecutive_failures: 0,
+    auto_paused: false,
     created_at: now(),
     ...s,
   };
   state.subscriptions.unshift(sub);
   scheduleSave();
   return sub;
+}
+
+/**
+ * 追加一次采集记录并更新健康度指标。
+ * @param {string} id 订阅源 id
+ * @param {{ ok: boolean; reason?: string; added?: number; skipped?: number; low_quality?: number; failed?: number; duration_ms?: number }} run
+ */
+export function recordSubscriptionRun(id, run) {
+  const s = state.subscriptions.find((x) => x.id === id);
+  if (!s) return null;
+  if (!Array.isArray(s.run_history)) s.run_history = [];
+  s.run_history.unshift({
+    at: now(),
+    ok: !!run.ok,
+    reason: run.reason || "",
+    added: run.added || 0,
+    skipped: run.skipped || 0,
+    low_quality: run.low_quality || 0,
+    failed: run.failed || 0,
+    duration_ms: run.duration_ms || 0,
+  });
+  // 只保留最近 20 次，避免 data.json 无限膨胀
+  s.run_history = s.run_history.slice(0, 20);
+  s.consecutive_failures = run.ok ? 0 : (s.consecutive_failures || 0) + 1;
+  s.last_run_at = now();
+  s.last_status = run.ok
+    ? `新增 ${run.added || 0} / 重复 ${run.skipped || 0} / 低质 ${run.low_quality || 0} / 失败 ${run.failed || 0}（${run.duration_ms || 0}ms）`
+    : `失败：${run.reason || "未知原因"}`;
+  if (run.ok) s.collected_count = (s.collected_count || 0) + (run.added || 0);
+  scheduleSave();
+  return s;
 }
 export function updateSubscription(id, patch) {
   const s = state.subscriptions.find((x) => x.id === id);

@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useParams, Link, useLocation } from "react-router-dom";
 import { ArrowLeft, ExternalLink, Eye, Tag, Star } from "lucide-react";
 import { Alert, Button } from "antd";
-import { fetchArticle, fetchCategories, viewArticle, resummarize, rescore, toggleFavorite, type Article, type Category } from "@/api/client";
+import { fetchArticle, fetchCategories, viewArticle, resummarize, rescore, toggleFavorite, setQualityFeedback, type Article, type Category } from "@/api/client";
 import ChunkedMarkdownView from "@/components/article/ChunkedMarkdownView";
 import { formatDate, cn } from "@/lib/utils";
 
@@ -53,6 +53,17 @@ export default function ArticleDetailPage() {
       const r = await toggleFavorite(article.id);
       setArticle({ ...article, favorite: r.favorite });
     } catch { /* 忽略 */ }
+  };
+  const onQualityFeedback = async (feedback: "good" | "misjudged" | null) => {
+    if (!article) return;
+    // 误判时给一个明显的分数修正（例如低分文章标记为好文后抬到 75）
+    const score = feedback === "misjudged" && (article.quality_score ?? 0) < 61 ? 75 : undefined;
+    setBusy("feedback");
+    try {
+      setArticle(await setQualityFeedback(article.id, { feedback, score }));
+    } finally {
+      setBusy(null);
+    }
   };
 
   if (!article) {
@@ -162,6 +173,40 @@ export default function ArticleDetailPage() {
               </ul>
             </details>
           )}
+
+          {/* 质量校准：机器评分是初判，人工判断最终生效 */}
+          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2 flex-wrap">
+            <span className="text-xs text-slate-500">人工校准</span>
+            <button
+              onClick={() => onQualityFeedback(article.quality_feedback === "good" ? null : "good")}
+              disabled={!!busy}
+              className={cn(
+                "px-2.5 py-1 text-xs rounded-lg border disabled:opacity-50",
+                article.quality_feedback === "good"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "border-slate-200 hover:bg-slate-50"
+              )}
+            >
+              👍 好文
+            </button>
+            <button
+              onClick={() => onQualityFeedback(article.quality_feedback === "misjudged" ? null : "misjudged")}
+              disabled={!!busy}
+              className={cn(
+                "px-2.5 py-1 text-xs rounded-lg border disabled:opacity-50",
+                article.quality_feedback === "misjudged"
+                  ? "border-amber-300 bg-amber-50 text-amber-700"
+                  : "border-slate-200 hover:bg-slate-50"
+              )}
+            >
+              ⚠️ 评分误判
+            </button>
+            {article.quality_feedback && (
+              <span className="text-[11px] text-slate-400">
+                已标记：{article.quality_feedback === "good" ? "好文" : "误判（分数已修正）"} · 再次点击可取消
+              </span>
+            )}
+          </div>
       </div>
 
       <div className="mt-5">

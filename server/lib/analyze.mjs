@@ -888,11 +888,46 @@ export async function translateArticle(content, opts = {}) {
 export function originalityScore(a = "", b = "") {
   const A = bigrams(a || "");
   const B = bigrams(b || "");
-  if (!A.size || !B.size) return { similarity: 0, similar: false, flagged: false };
+  if (!A.size || !B.size) return { similarity: 0, similar: false, flagged: false, highlights: [] };
   let inter = 0;
   for (const g of A) if (B.has(g)) inter++;
   const sim = Math.round((inter / (A.size + B.size - inter)) * 100);
-  return { similarity: sim, similar: sim >= 60, flagged: sim >= 80 };
+  return {
+    similarity: sim,
+    similar: sim >= 60,
+    flagged: sim >= 80,
+    // 可视化：标出 target 中与原文重复的连续片段（基于去掉标点空白后的字符下标）
+    highlights: duplicateSegments(a || "", b || "", A),
+  };
+}
+
+/**
+ * 找出 target(b) 中与原文(a) 重复的连续片段，返回清洗后文本的字符区间。
+ * 连续命中同一二元组链即合并为一段，只保留长度 >= 4 的片段，避免满屏碎标。
+ */
+function duplicateSegments(a = "", b = "", aGrams) {
+  const A = aGrams || bigrams(a);
+  const clean = b.replace(/[\s\p{P}]/gu, "");
+  // 在清洗后的字符串上重建原文映射：这里用清洗后的 a 做二元组，位置口径一致
+  const flags = new Array(clean.length).fill(false);
+  for (let i = 0; i < clean.length - 1; i++) {
+    const g = clean.slice(i, i + 2).toLowerCase();
+    if (A.has(g)) {
+      flags[i] = true;
+      flags[i + 1] = true;
+    }
+  }
+  if (clean.length === 1 && A.has(clean.toLowerCase())) flags[0] = true;
+  const segments = [];
+  let start = -1;
+  for (let i = 0; i <= flags.length; i++) {
+    if (flags[i] && start < 0) start = i;
+    if (!flags[i] && start >= 0) {
+      if (i - start >= 4) segments.push({ start, end: i, text: clean.slice(start, i) });
+      start = -1;
+    }
+  }
+  return segments.slice(0, 50);
 }
 
 // ============================================================================
