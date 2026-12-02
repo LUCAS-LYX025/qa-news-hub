@@ -1,8 +1,8 @@
 import { useEffect, useState, useMemo } from "react";
 import { useParams, Link, useLocation } from "react-router-dom";
-import { ArrowLeft, ExternalLink, Eye, Tag } from "lucide-react";
+import { ArrowLeft, ExternalLink, Eye, Tag, Star } from "lucide-react";
 import { Alert, Button } from "antd";
-import { fetchArticle, fetchCategories, viewArticle, resummarize, rescore, type Article, type Category } from "@/api/client";
+import { fetchArticle, fetchCategories, viewArticle, resummarize, rescore, toggleFavorite, type Article, type Category } from "@/api/client";
 import ChunkedMarkdownView from "@/components/article/ChunkedMarkdownView";
 import { formatDate, cn } from "@/lib/utils";
 
@@ -46,6 +46,13 @@ export default function ArticleDetailPage() {
     } finally {
       setBusy(null);
     }
+  };
+  const onToggleFavorite = async () => {
+    if (!article) return;
+    try {
+      const r = await toggleFavorite(article.id);
+      setArticle({ ...article, favorite: r.favorite });
+    } catch { /* 忽略 */ }
   };
 
   if (!article) {
@@ -112,6 +119,16 @@ export default function ArticleDetailPage() {
               </span>
             </div>
             <div className="flex gap-2">
+              <button
+                onClick={onToggleFavorite}
+                className={cn(
+                  "px-3 py-1.5 text-xs rounded-lg border flex items-center gap-1",
+                  article.favorite ? "border-amber-300 bg-amber-50 text-amber-600" : "border-slate-200 hover:bg-slate-50"
+                )}
+              >
+                <Star className={cn("h-3.5 w-3.5", article.favorite && "fill-current")} />
+                {article.favorite ? "已收藏" : "收藏"}
+              </button>
               <Link
                 to={`/article/${article.id}/rewrite${location.search}`}
                 className="px-3 py-1.5 text-xs rounded-lg bg-amber-500 text-white hover:bg-amber-600"

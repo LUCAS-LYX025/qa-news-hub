@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Plus, Loader2 } from "lucide-react";
-import { fetchArticles, fetchCategories, fetchStats, type Category } from "@/api/client";
+import { Search, Plus, Loader2, Star, PenLine, Send, Newspaper } from "lucide-react";
+import { fetchArticles, fetchCategories, fetchStats, toggleFavorite, type Category } from "@/api/client";
 import ArticleCard from "@/components/article/ArticleCard";
 import { cn } from "@/lib/utils";
+
+type WorkView = "all" | "favorite" | "rewritten" | "published";
+const WORK_VIEWS: Array<{ value: WorkView; label: string; icon: typeof Newspaper }> = [
+  { value: "all", label: "全部资讯", icon: Newspaper },
+  { value: "favorite", label: "稍后读", icon: Star },
+  { value: "rewritten", label: "我的二创", icon: PenLine },
+  { value: "published", label: "已发布", icon: Send },
+];
 
 export default function FeedPage() {
   const navigate = useNavigate();
@@ -19,6 +27,10 @@ export default function FeedPage() {
   const [sort, setSort] = useState<"latest" | "quality" | "views">(() => (searchParams.get("sort") as "latest" | "quality" | "views") || "latest");
   const [minQuality, setMinQuality] = useState<number>(() => Number(searchParams.get("min_quality")) || 0);
   const [stats, setStats] = useState<any>(null);
+  const [workView, setWorkView] = useState<WorkView>(() => {
+    const v = searchParams.get("view");
+    return WORK_VIEWS.some((w) => w.value === v) ? (v as WorkView) : "all";
+  });
 
   useEffect(() => {
     fetchCategories().then(setCategories).catch(() => {});
@@ -40,18 +52,40 @@ export default function FeedPage() {
     setPage(Math.max(1, Number(searchParams.get("page")) || 1));
     setSort((searchParams.get("sort") as "latest" | "quality" | "views") || "latest");
     setMinQuality(Number(searchParams.get("min_quality")) || 0);
+    const v = searchParams.get("view");
+    setWorkView(WORK_VIEWS.some((w) => w.value === v) ? (v as WorkView) : "all");
   }, [searchParams]);
+
+  // 工作台视图映射到列表筛选参数
+  const viewParams = useMemo(() => {
+    if (workView === "favorite") return { favorite: "1" as const };
+    if (workView === "rewritten") return { has_versions: "1" as const };
+    if (workView === "published") return { publish_status: "published" as const };
+    return {};
+  }, [workView]);
 
   useEffect(() => {
     setLoading(true);
-    fetchArticles({ page, category: activeCat, keyword, sort, min_quality: minQuality || undefined })
+    fetchArticles({ page, category: activeCat, keyword, sort, min_quality: minQuality || undefined, ...viewParams })
       .then((r) => {
         setItems(r.items);
         setTotal(r.total);
       })
       .finally(() => setLoading(false));
     fetchStats().then(setStats).catch(() => {});
-  }, [page, activeCat, keyword, sort, minQuality]);
+  }, [page, activeCat, keyword, sort, minQuality, viewParams]);
+
+  const onToggleFavorite = async (id: string) => {
+    try {
+      const r = await toggleFavorite(id);
+      setItems((prev) => prev.map((a) => (a.id === id ? { ...a, favorite: r.favorite } : a)));
+      // 在「稍后读」视图下取消收藏，需从列表移除并刷新总数
+      if (workView === "favorite" && !r.favorite) {
+        setItems((prev) => prev.filter((a) => a.id !== id));
+        setTotal((t) => Math.max(0, t - 1));
+      }
+    } catch { /* 忽略 */ }
+  };
 
   const catName = useMemo(() => {
     const map: Record<string, string> = {};
@@ -89,6 +123,28 @@ export default function FeedPage() {
           placeholder="搜索标题、摘要或标签…"
           className="w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-2.5 text-sm outline-none focus:border-amber-400"
         />
+      </div>
+
+      {/* 我的工作台：快捷视图 */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-4 rounded-xl border border-slate-200 bg-white p-1.5">
+        {WORK_VIEWS.map((w) => {
+          const Icon = w.icon;
+          return (
+            <button
+              key={w.value}
+              onClick={() => { setWorkView(w.value); setPage(1); setFilters({ view: w.value === "all" ? undefined : w.value, page: undefined }); }}
+              className={cn(
+                "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm",
+                workView === w.value ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" /> {w.label}
+            </button>
+          );
+        })}
+        {workView !== "all" && (
+          <span className="ml-auto pr-2 text-xs text-slate-400">共 {total} 篇</span>
+        )}
       </div>
 
       {/* 分类标签 */}
@@ -179,7 +235,7 @@ export default function FeedPage() {
       ) : (
         <div className="space-y-3">
           {items.map((a) => (
-            <ArticleCard key={a.id} article={a} categoryName={catName[a.category]} returnSearch={location.search} />
+            <ArticleCard key={a.id} article={a} categoryName={catName[a.category]} returnSearch={location.search} onToggleFavorite={onToggleFavorite} />
           ))}
         </div>
       )}

@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { Newspaper, PlusCircle, LayoutGrid, LogOut, Menu, X, Rss } from "lucide-react";
+import { Newspaper, PlusCircle, LayoutGrid, LogOut, Menu, X, Rss, Download, FileJson, FileText, Loader2 } from "lucide-react";
+import { message } from "antd";
 import { useAuth } from "@/auth/store";
-import { cn } from "@/lib/utils";
+import { exportData, exportMarkdown } from "@/api/client";
+import { cn, downloadText, stampedFilename } from "@/lib/utils";
 
 const nav = [
   { to: "/", label: "资讯流", icon: Newspaper },
@@ -17,10 +19,41 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
 
   const onLogout = async () => {
     await logout();
     navigate("/login");
+  };
+
+  const onExportData = async () => {
+    setExporting("data");
+    try {
+      const data = await exportData();
+      downloadText(stampedFilename("qa-news-hub-backup", "json"), JSON.stringify(data, null, 2), true);
+      message.success(`已备份 ${data.articles.length} 篇文章与 ${data.subscriptions.length} 个订阅源`);
+    } catch {
+      message.error("备份失败，请稍后重试");
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const onExportMarkdown = async (onlyPublished: boolean) => {
+    setExporting(onlyPublished ? "md-pub" : "md");
+    try {
+      const r = await exportMarkdown(onlyPublished);
+      if (!r.version_count) {
+        message.info("暂无可导出的二创版本");
+        return;
+      }
+      downloadText(stampedFilename(onlyPublished ? "qa-news-hub-已发布" : "qa-news-hub-二创成果", "md"), r.markdown, true);
+      message.success(`已导出 ${r.version_count} 个版本（${r.article_count} 篇文章）`);
+    } catch {
+      message.error("导出失败，请稍后重试");
+    } finally {
+      setExporting(null);
+    }
   };
 
   return (
@@ -52,6 +85,36 @@ export default function AppLayout() {
             );
           })}
         </nav>
+        {/* 数据导出 / 备份 */}
+        <div className="px-3 py-3 border-t border-slate-800">
+          <div className="flex items-center gap-2 px-1 mb-2 text-[11px] text-slate-500">
+            <Download className="h-3.5 w-3.5" /> 数据导出
+          </div>
+          <button
+            onClick={onExportData}
+            disabled={!!exporting}
+            className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+          >
+            {exporting === "data" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileJson className="h-3.5 w-3.5" />}
+            JSON 全量备份
+          </button>
+          <button
+            onClick={() => onExportMarkdown(false)}
+            disabled={!!exporting}
+            className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+          >
+            {exporting === "md" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+            二创成果（Markdown）
+          </button>
+          <button
+            onClick={() => onExportMarkdown(true)}
+            disabled={!!exporting}
+            className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+          >
+            {exporting === "md-pub" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+            仅已发布（Markdown）
+          </button>
+        </div>
         <div className="px-4 py-3 border-t border-slate-800 text-xs text-slate-400">
           <div>{session?.user?.display_name}</div>
           <button onClick={onLogout} className="mt-2 flex items-center gap-1 text-slate-300 hover:text-white">
@@ -74,6 +137,18 @@ export default function AppLayout() {
                 <n.icon className="h-4 w-4" /> {n.label}
               </Link>
             ))}
+            <div className="mt-3 pt-3 border-t border-slate-700 space-y-1">
+              <div className="text-[11px] text-slate-500 mb-1">数据导出</div>
+              <button onClick={onExportData} disabled={!!exporting} className="flex items-center gap-2 py-1.5 text-sm disabled:opacity-50">
+                <FileJson className="h-4 w-4" /> JSON 全量备份
+              </button>
+              <button onClick={() => onExportMarkdown(false)} disabled={!!exporting} className="flex items-center gap-2 py-1.5 text-sm disabled:opacity-50">
+                <FileText className="h-4 w-4" /> 二创成果（Markdown）
+              </button>
+              <button onClick={() => onExportMarkdown(true)} disabled={!!exporting} className="flex items-center gap-2 py-1.5 text-sm disabled:opacity-50">
+                <FileText className="h-4 w-4" /> 仅已发布（Markdown）
+              </button>
+            </div>
             <button onClick={onLogout} className="mt-4 flex items-center gap-1 text-sm">
               <LogOut className="h-3.5 w-3.5" /> 退出登录
             </button>

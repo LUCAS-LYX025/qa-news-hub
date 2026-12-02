@@ -33,6 +33,14 @@
 - 原创度查重：字符二元组 Jaccard 相似度，量化改写效果
 - 来源署名：一键生成 Markdown 引用块，合规标注原文出处
 - 多平台预览：CSDN / 微信公众号预览，支持复制「含来源署名的发布稿」
+- **发布状态闭环**：每个版本可标记为草稿 / 已发布 / 已归档，记录发布平台与时间
+
+**我的工作台与数据导出**
+
+- 四个快捷视图：全部资讯 / 稍后读（收藏）/ 我的二创 / 已发布，筛选状态写入 URL 可分享、可前进后退
+- 收藏：卡片与详情页一键收藏，作为「稍后读」清单
+- 数据备份：一键导出 JSON 全量快照（文章 + 版本 + 署名 + 订阅源）
+- 二创成果导出：一键把成稿 + 署名打包为 Markdown，可「仅导出已发布」版本归档
 
 ---
 
@@ -139,20 +147,25 @@ qa-news-hub/
 ```
 POST   /auth/login                     登录（token 在 entity.access_token）
 GET    /categories /features           分类与能力探测
-GET    /articles                       资讯流（分类/搜索/排序/质量过滤）
+GET    /articles                       资讯流（分类/搜索/排序/质量过滤 + favorite/has_versions/publish_status 工作台筛选）
 POST   /articles/crawl                 单链接抓取
 POST   /articles/crawl-batch           批量抓取
 GET    /articles/:id                   文章详情
+POST   /articles/:id/favorite          切换收藏（稍后读）
+POST   /articles/:id/view              阅读数 +1
 POST   /articles/:id/summarize         重新摘要
 POST   /articles/:id/rescore           重新评分
 POST   /articles/:id/rewrite           AI 改写
 POST   /articles/:id/translate         翻译为中文
 POST   /articles/:id/originality       原创度 / 查重
 GET|POST   /articles/:id/versions      改写版本管理
+POST   /articles/:id/versions/:vid/publish   标记版本发布状态
 GET|POST   /articles/:id/attribution   来源署名
 GET    /subscriptions                  订阅源列表
 POST   /subscriptions                  新增订阅
 POST   /subscriptions/:id/run          立即采集
+GET    /export/data                    JSON 全量备份
+GET    /export/markdown                二创成果导出（?status=published 仅已发布）
 ```
 
 完整路由见 `server/lib/api.mjs`。

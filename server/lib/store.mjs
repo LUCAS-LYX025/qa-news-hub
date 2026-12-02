@@ -125,6 +125,7 @@ function seedArticles() {
       versions: [],
       active_version: null,
       attribution: null,
+      favorite: false,
       ...a,
     };
   });
@@ -192,7 +193,7 @@ export function addArticle(a) {
       return hit;
     }
   }
-  const article = { id: uid("a"), created_at: now(), view_count: 0, quality_score: null, keywords: [], summary_source: "manual", versions: [], active_version: null, attribution: null, ...a };
+  const article = { id: uid("a"), created_at: now(), view_count: 0, quality_score: null, keywords: [], summary_source: "manual", versions: [], active_version: null, attribution: null, favorite: false, ...a };
   state.articles.unshift(article);
   scheduleSave();
   return article;
@@ -215,17 +216,31 @@ export function findArticle(id) {
 // ---------------- 二创版本 / 来源署名 ----------------
 export function getArticleVersions(id) {
   const a = findArticle(id);
-  return a ? a.versions || [] : null;
+  if (!a) return null;
+  return (a.versions || []).map((v) => withPublishDefaults(v));
+}
+
+/**
+ * 历史版本没有发布字段，读取时补齐默认值，避免前端到处判空。
+ * 发布状态：draft（草稿）/ published（已发布）/ archived（已归档）
+ */
+function withPublishDefaults(v) {
+  return {
+    publish_status: "draft",
+    publish_platform: "",
+    published_at: null,
+    ...v,
+  };
 }
 export function addArticleVersion(id, version) {
   const a = findArticle(id);
   if (!a) return null;
   if (!Array.isArray(a.versions)) a.versions = [];
-  const v = { id: uid("v"), created_at: now(), type: "manual", title: "", content: "", ...version };
+  const v = { id: uid("v"), created_at: now(), type: "manual", title: "", content: "", publish_status: "draft", publish_platform: "", published_at: null, ...version };
   a.versions.push(v);
   if (!a.active_version) a.active_version = v.id;
   scheduleSave();
-  return v;
+  return withPublishDefaults(v);
 }
 export function updateArticleVersion(id, vid, patch) {
   const a = findArticle(id);
@@ -234,7 +249,24 @@ export function updateArticleVersion(id, vid, patch) {
   if (!v) return null;
   Object.assign(v, patch);
   scheduleSave();
-  return v;
+  return withPublishDefaults(v);
+}
+
+/** 标记某版本的发布状态（草稿 / 已发布 / 已归档）与目标平台 */
+export function setVersionPublish(id, vid, patch) {
+  const a = findArticle(id);
+  if (!a) return null;
+  const v = (a.versions || []).find((x) => x.id === vid);
+  if (!v) return null;
+  const status = ["draft", "published", "archived"].includes(patch?.publish_status) ? patch.publish_status : "draft";
+  Object.assign(v, {
+    publish_status: status,
+    publish_platform: typeof patch?.publish_platform === "string" ? patch.publish_platform.slice(0, 60) : "",
+    // 首次标记发布时记录时间；改回草稿/归档时保留历史发布时间
+    published_at: status === "published" ? v.published_at || now() : v.published_at || null,
+  });
+  scheduleSave();
+  return withPublishDefaults(v);
 }
 export function removeArticleVersion(id, vid) {
   const a = findArticle(id);
@@ -258,6 +290,25 @@ export function setAttribution(id, attribution) {
   a.attribution = attribution;
   scheduleSave();
   return a;
+}
+
+/** 切换文章收藏（稍后读）状态 */
+export function toggleFavorite(id) {
+  const a = findArticle(id);
+  if (!a) return null;
+  a.favorite = !a.favorite;
+  scheduleSave();
+  return a;
+}
+
+/** 全量快照，供备份导出使用 */
+export function snapshot() {
+  return {
+    exported_at: now(),
+    version: 1,
+    articles: getArticles(),
+    subscriptions: getSubscriptions(),
+  };
 }
 export function addSubscription(s) {
   const sub = {
