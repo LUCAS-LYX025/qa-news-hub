@@ -34,9 +34,25 @@ loadStore();
 // 注入的 __dirname shim 重名（开发模式下 api.mjs 会被打进 vite.config 产物）。
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-// 资讯流只保留评分大于 60 的内容。所有抓取入口与订阅配置共用该下限，
-// 避免手工添加或接口调用绕过订阅页的质量要求。
-export const MIN_CRAWL_QUALITY = 61;
+// 质量门槛：61 只是「推荐默认值」，不再是不可调低的硬下限。
+// 设计初衷是「只收好内容」，但每个人的标准不同——有人要严格过滤、
+// 有人只想先把文章收进来再人工筛。因此门槛改为可配置（0~100）：
+//   - 未显式指定时仍默认 61，保持开箱即用的质量口径；
+//   - 用户可按自己标准调低/调高（订阅源配置、单篇/批量抓取皆可）；
+//   - 0 表示不设门槛（全部收录），100 表示只收满分。
+// QUALITY_SCORE_MAX 用于把任意输入钳制到合法区间。
+export const DEFAULT_MIN_QUALITY = 61;
+export const QUALITY_SCORE_MIN = 0;
+export const QUALITY_SCORE_MAX = 100;
+// 兼容旧引用：语义已从「硬下限」变为「推荐默认值」。
+export const MIN_CRAWL_QUALITY = DEFAULT_MIN_QUALITY;
+
+/** 把任意输入的分数门槛钳制到 0~100；非法/缺省时回退到默认值。 */
+function resolveMinQuality(raw, fallback = DEFAULT_MIN_QUALITY) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(QUALITY_SCORE_MAX, Math.max(QUALITY_SCORE_MIN, Math.round(n)));
+}
 
 const USERS = [
   { id: "u_admin", username: "admin-demo", display_name: "管理员", role: "ADMIN", enabled: true },
@@ -131,6 +147,12 @@ add("GET", "/features", () => ({
   local_llm_url: process.env.LOCAL_LLM_URL || null,
   // 免费在线翻译默认开启；设置 DISABLE_FREE_TRANSLATE=1 后关闭（离线/隐私场景）
   free_translate: process.env.DISABLE_FREE_TRANSLATE !== "1",
+  // 质量门槛：default 为推荐默认值，min/max 为可配置区间，供前端展示与校验
+  quality: {
+    default: DEFAULT_MIN_QUALITY,
+    min: QUALITY_SCORE_MIN,
+    max: QUALITY_SCORE_MAX,
+  },
 }));
 
 // 统计（含质量分布）
@@ -227,8 +249,11 @@ add("POST", "/articles/crawl", async (_p, body) => {
     source_name: extracted.source_name,
     published_at: extracted.published_at,
   });
-  if (score < MIN_CRAWL_QUALITY && !body?.force) {
-    throw httpError(422, `文章质量分 ${score}，低于入库门槛 ${MIN_CRAWL_QUALITY} 分，已拒绝保存。确认要收录可勾选「强制入库」`, "QUALITY_TOO_LOW");
+  // 本次抓取使用的质量门槛：允许请求方按自己的标准放行（0~100），
+  // 未指定时回退默认 61。force 仍作为完全绕过（列表页/去重/质量）的逃生舱。
+  const minQuality = resolveMinQuality(body?.min_quality);
+  if (score < minQuality && !body?.force) {
+    throw httpError(422, `文章质量分 ${score}，低于你设定的门槛 ${minQuality} 分，已拒绝保存。可降低门槛或勾选「强制入库」收录`, "QUALITY_TOO_LOW");
   }
   const { summary, mode } = await summarize(extracted.text, 3);
 
@@ -258,6 +283,7 @@ add("POST", "/articles/crawl-batch", async (_p, body) => {
   const urls = [...new Set((body?.urls || []).map((u) => String(u).trim()).filter(Boolean))];
   if (!urls.length) throw httpError(400, "请提供至少一个链接", "BAD_URLS");
   const concurrency = Math.min(4, Math.max(1, Number(body?.concurrency) || 3));
+  const minQuality = resolveMinQuality(body?.min_quality);
 
   const results = new Array(urls.length);
   let idx = 0;
@@ -287,8 +313,8 @@ add("POST", "/articles/crawl-batch", async (_p, body) => {
           source_name: extracted.source_name,
           published_at: extracted.published_at,
         });
-        if (score < MIN_CRAWL_QUALITY && !body?.force) {
-          results[i] = { url, status: "failed", reason: `文章质量分 ${score}，低于入库门槛 ${MIN_CRAWL_QUALITY} 分`, code: "QUALITY_TOO_LOW", quality_score: score };
+        if (score < minQuality && !body?.force) {
+          results[i] = { url, status: "failed", reason: `文章质量分 ${score}，低于门槛 ${minQuality} 分`, code: "QUALITY_TOO_LOW", quality_score: score };
           continue;
         }
         const { summary, mode } = await summarize(extracted.text, 3);
@@ -355,8 +381,9 @@ add("POST", "/subscriptions", (_p, body) => {
     tags: body?.tags || [],
     interval_minutes: Number(body?.interval_minutes) || 60,
     max_per_run: Number(body?.max_per_run) || 5,
-    // 采集质量门槛：低于该分数的文章直接丢弃，避免把低质量内容灌进资讯流
-    min_quality: Math.max(MIN_CRAWL_QUALITY, Number.isFinite(Number(body?.min_quality)) ? Number(body.min_quality) : MIN_CRAWL_QUALITY),
+    // 采集质量门槛：低于该分数的文章直接丢弃。默认 61，但允许用户按自己的
+    // 标准调低（0~100），满足「有人想先收进来再人工筛」的使用习惯。
+    min_quality: resolveMinQuality(body?.min_quality),
     enabled: body?.enabled !== false,
   });
 });
@@ -364,7 +391,7 @@ add("PATCH", "/subscriptions/:id", (p, body) => {
   const s = findSubscription(p.id);
   if (!s) throw notFound();
   const patch = { ...body };
-  if (Object.hasOwn(patch, "min_quality")) patch.min_quality = Math.max(MIN_CRAWL_QUALITY, Number(patch.min_quality) || MIN_CRAWL_QUALITY);
+  if (Object.hasOwn(patch, "min_quality")) patch.min_quality = resolveMinQuality(patch.min_quality, s.min_quality ?? DEFAULT_MIN_QUALITY);
   return updateSubscription(p.id, patch);
 });
 add("DELETE", "/subscriptions/:id", (p) => {
@@ -712,7 +739,9 @@ async function runSubscription(sub) {
           source_name: extracted.source_name,
           published_at: extracted.published_at,
         });
-        if (score < Math.max(MIN_CRAWL_QUALITY, sub.min_quality ?? MIN_CRAWL_QUALITY)) {
+        // 使用订阅源自身配置的门槛（已钳制在 0~100），尊重每个源不同的标准
+        const subMinQuality = resolveMinQuality(sub.min_quality, DEFAULT_MIN_QUALITY);
+        if (score < subMinQuality) {
           lowQuality++;
           continue;
         }

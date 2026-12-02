@@ -5,7 +5,7 @@
  * 目的：一次性覆盖全部路由，捕获未声明变量、字段缺失等运行时错误。
  * 默认跳过真实网络抓取；加 --network 参数会额外跑一次真实抓取。
  */
-import { handleRequest, MIN_CRAWL_QUALITY } from "./lib/api.mjs";
+import { handleRequest } from "./lib/api.mjs";
 import { extractJuejinTagLinks } from "./lib/api.mjs";
 import { readHtmlResponse } from "./lib/extractors.mjs";
 import { translateArticle, isMostlyChinese, rewriteArticle } from "./lib/analyze.mjs";
@@ -128,7 +128,7 @@ const created = await check("POST /subscriptions", () =>
       category: "c_auto",
       interval_minutes: 120,
       max_per_run: 1,
-      min_quality: 1, // 尝试降低门槛时必须被服务端钳制为 61 分
+      min_quality: 1, // 允许用户按自己的标准调低门槛，服务端钳制在 0~100 内
     },
   }),
 );
@@ -136,8 +136,8 @@ const subId = created?.body?.entity?.id;
 if (subId) {
   const s = created.body.entity;
   await check(
-    "订阅源质量门槛不得低于 61 分",
-    async () => ({ status: s.min_quality === MIN_CRAWL_QUALITY && s.enabled === true ? 200 : 500, body: s }),
+    "订阅源质量门槛可自定义且钳制在 0~100",
+    async () => ({ status: s.min_quality === 1 && s.enabled === true ? 200 : 500, body: s }),
   );
   await check("PATCH /subscriptions/:id", () => call("PATCH", `/subscriptions/${subId}`, { body: { enabled: false } }));
 

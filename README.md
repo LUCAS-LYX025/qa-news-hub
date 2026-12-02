@@ -56,7 +56,7 @@
 
 - 从订阅源自动采集文章，内置 20 个推荐源（TesterHome、InfoQ、美团技术、Anthropic Engineering、Simon Willison、LangChain、掘金 AI 等）
 - 支持单链接抓取、批量抓取、订阅源定时采集三种方式
-- URL 归一化去重（剥离 `utm_*` / `spm` 等追踪参数），质量门槛拦截（低于 61 分不入库），列表页识别，避免把导航页当文章收进来
+- URL 归一化去重（剥离 `utm_*` / `spm` 等追踪参数），质量门槛拦截（默认低于 61 分不入库，可自定义），列表页识别，避免把导航页当文章收进来
 - 多维度筛选：分类、关键词搜索、质量分过滤、时间排序
 - **采集可观测性**：每个订阅源保留最近 20 次采集历史（结果 / 条数 / 失败原因 / 耗时），展示成功率健康度；连续失败 3 次自动暂停，避免失效源空跑
 - **强制入库**：抓取被识别为列表页 / 判重 / 质量分不足时，可勾选「强制入库」收录误判内容
@@ -97,7 +97,7 @@
 **采集不是越多越好，门槛挡在入口。**
 
 - URL 归一化去重，追踪参数不产生重复文章
-- 统一 61 分质量门槛，低分与列表页不入库
+- 默认 61 分质量门槛，可按自己标准调低/调高（0~100）
 - 标题相似度二次判重，避免换链接的重复转载
 
 </td>
@@ -197,7 +197,7 @@ node server/smoke-test.mjs   # 冒烟测试（需服务已启动）
 
 1. 进入「订阅源」页面 → 一键添加推荐源（约 20 个）
 2. 对每个源点击「立即采集」，或等待后台调度器按间隔自动跑
-3. 回到「资讯流」查看采集结果（仅 61 分及以上入库）
+3. 回到「资讯流」查看采集结果（默认 61 分及以上入库，可在订阅源里按自己标准调整门槛）
 
 ---
 
@@ -234,8 +234,8 @@ qa-news-hub/
 POST   /auth/login                     登录（token 在 entity.access_token）
 GET    /categories /features           分类与能力探测
 GET    /articles                       资讯流（分类/搜索/排序/质量过滤 + favorite/has_versions/publish_status 工作台筛选）
-POST   /articles/crawl                 单链接抓取
-POST   /articles/crawl-batch           批量抓取
+POST   /articles/crawl                 单链接抓取（可传 min_quality 0~100 自定义门槛，force 全绕过）
+POST   /articles/crawl-batch           批量抓取（同上，min_quality / force）
 GET    /articles/:id                   文章详情
 POST   /articles/:id/favorite          切换收藏（稍后读）
 POST   /articles/:id/view              阅读数 +1
@@ -249,7 +249,8 @@ GET|POST   /articles/:id/versions      改写版本管理
 POST   /articles/:id/versions/:vid/publish   标记版本发布状态
 GET|POST   /articles/:id/attribution   来源署名
 GET    /subscriptions                  订阅源列表
-POST   /subscriptions                  新增订阅
+POST   /subscriptions                  新增订阅（min_quality 0~100，默认 61）
+PATCH  /subscriptions/:id              修改订阅（可单独调 min_quality）
 POST   /subscriptions/:id/run          立即采集
 GET    /export/data                    JSON 全量备份
 GET    /export/markdown                二创成果导出（?status=published 仅已发布）
@@ -304,7 +305,7 @@ GET    /export/markdown                二创成果导出（?status=published �
 <details>
 <summary><b>为什么有些文章抓不进来？</b></summary>
 
-有三道拦截：低于 61 分质量门槛、识别为列表页、与已有文章重复（URL 归一化或标题高度相似）。批量抓取的结果里会给出每条的失败原因与代码，可据此判断是站点改版还是确实不达标。
+有三道拦截：质量门槛（默认 61 分，可按自己标准调低）、识别为列表页、与已有文章重复（URL 归一化或标题高度相似）。批量抓取的结果里会给出每条的失败原因与代码，可据此判断是站点改版还是确实不达标。确实想收录被误判的文章，可在抓取时勾选「强制入库」，或把头门调到更低（甚至 0 表示不设门槛）。
 
 </details>
 
