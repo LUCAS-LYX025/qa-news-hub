@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, Link, useLocation } from "react-router-dom";
-import { ArrowLeft, Copy, Sparkles, Save, Check, Trash2, FileText, Link2, ShieldCheck, Languages } from "lucide-react";
+import { ArrowLeft, Copy, Sparkles, Save, Check, Trash2, FileText, Link2, ShieldCheck, Languages, Send } from "lucide-react";
 import { Card, Radio, Select, Input, Button, Tabs, Tag, Switch, Space, Empty, Alert, Divider, Popconfirm, Tooltip, message } from "antd";
 import {
   fetchArticle,
@@ -15,10 +15,12 @@ import {
   getAttribution,
   setAttribution,
   fetchFeatures,
+  setVersionPublish,
   type Article,
   type ArticleVersion,
   type OriginalityResult,
   type AttributionResult,
+  type PublishStatus,
 } from "@/api/client";
 import MarkdownView from "@/components/article/MarkdownView";
 import ChunkedMarkdownView from "@/components/article/ChunkedMarkdownView";
@@ -89,6 +91,7 @@ export default function RewriteWorkbenchPage() {
   const [attForm, setAttForm] = useState({ author: "", url: "", note: "", declare_original: false });
   const [localLlm, setLocalLlm] = useState<boolean | null>(null);
   const [freeTranslate, setFreeTranslate] = useState<boolean | null>(null);
+  const [publishPlatform, setPublishPlatform] = useState("CSDN");
 
   const refresh = async () => {
     if (!id) return;
@@ -273,6 +276,39 @@ export default function RewriteWorkbenchPage() {
     copy(full, "已复制含来源署名的发布稿（可直接粘贴到 CSDN / 公众号）");
   };
 
+  // 标记当前激活版本为「已发布」，并记住发布平台
+  const onMarkPublished = async () => {
+    if (!article || !activeId) {
+      message.warning("请先选择或保存一个二创版本");
+      return;
+    }
+    setBusy("publish");
+    try {
+      await setVersionPublish(article.id, activeId, {
+        publish_status: "published",
+        publish_platform: publishPlatform,
+      });
+      message.success(`已标记为发布到 ${publishPlatform}`);
+      await refresh();
+    } catch (e: any) {
+      message.error(e?.message || "标记发布失败");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // 版本列表里切换发布状态
+  const onSetVersionStatus = async (vid: string, status: PublishStatus) => {
+    if (!article) return;
+    try {
+      await setVersionPublish(article.id, vid, { publish_status: status, publish_platform: publishPlatform });
+      message.success(status === "published" ? "已标记为已发布" : status === "archived" ? "已归档" : "已回退为草稿");
+      await refresh();
+    } catch (e: any) {
+      message.error(e?.message || "操作失败");
+    }
+  };
+
   const loadEditorContent = (content: string, title: string, ok: string) => {
     setEditContent(content);
     setEditTitle(title);
@@ -452,11 +488,19 @@ export default function RewriteWorkbenchPage() {
                           <Tag color={v.type === "ai" ? "blue" : "default"}>{v.type === "ai" ? "AI" : "手动"}</Tag>
                           {v.style && <Tag>{v.style}</Tag>}
                           {v.engine && <span className="ml-1">{v.engine === "llm" ? "大模型" : "本地启发式"}</span>}
+                          <Tag color={v.publish_status === "published" ? "green" : v.publish_status === "archived" ? "default" : "orange"}>
+                            {v.publish_status === "published" ? `已发布${v.publish_platform ? `·${v.publish_platform}` : ""}` : v.publish_status === "archived" ? "已归档" : "草稿"}
+                          </Tag>
                         </div>
                       </div>
                       <Space size={2}>
                         <Tooltip title="设为当前版本"><Button size="small" type={v.id === activeId ? "primary" : "default"} icon={<Check />} onClick={() => onActivate(v.id)} /></Tooltip>
                         <Tooltip title="复制内容"><Button size="small" icon={<Copy />} onClick={() => copy(v.content, "版本内容已复制")} /></Tooltip>
+                        {v.publish_status === "published" ? (
+                          <Tooltip title="回退为草稿"><Button size="small" icon={<Send />} onClick={() => onSetVersionStatus(v.id, "draft")} /></Tooltip>
+                        ) : (
+                          <Tooltip title="标记为已发布"><Button size="small" icon={<Send />} onClick={() => onSetVersionStatus(v.id, "published")} /></Tooltip>
+                        )}
                         <Popconfirm title="删除该版本？" onConfirm={() => onDelete(v.id)} okText="删除" cancelText="取消">
                           <Button size="small" danger icon={<Trash2 />} />
                         </Popconfirm>
@@ -488,8 +532,27 @@ export default function RewriteWorkbenchPage() {
           </Card>
 
           <Card title="多平台预览" size="small">
-            <Button className="mb-3" type="primary" ghost icon={<Link2 />} onClick={onCopyPublish} block>
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-xs text-slate-500 shrink-0">发布平台</span>
+              <Select
+                className="flex-1"
+                size="small"
+                value={publishPlatform}
+                onChange={setPublishPlatform}
+                options={[
+                  { label: "CSDN", value: "CSDN" },
+                  { label: "微信公众号", value: "微信公众号" },
+                  { label: "掘金", value: "掘金" },
+                  { label: "知乎", value: "知乎" },
+                  { label: "其他", value: "其他" },
+                ]}
+              />
+            </div>
+            <Button className="mb-2" type="primary" ghost icon={<Link2 />} onClick={onCopyPublish} block>
               复制「含来源署名的发布稿」（直接贴到 CSDN / 公众号）
+            </Button>
+            <Button className="mb-3" icon={<Send />} loading={busy === "publish"} onClick={onMarkPublished} block>
+              标记当前版本已发布到 {publishPlatform}
             </Button>
             {!showPublishPreview && (editContent || article.content).length > 12000 ? (
               <Alert

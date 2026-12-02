@@ -21,7 +21,10 @@ import {
   updateArticleVersion,
   removeArticleVersion,
   activateArticleVersion,
+  setVersionPublish,
   setAttribution,
+  toggleFavorite,
+  snapshot,
 } from "./store.mjs";
 
 loadStore();
@@ -161,12 +164,22 @@ add("GET", "/articles", (_p, _b, q) => {
   const source = q.get("source");
   const minQuality = queryInt(q.get("min_quality"), "min_quality", { fallback: null, min: 0, max: 100, clampMin: true, clampMax: true });
   const sort = q.get("sort") || "latest";
+  // 「我的工作台」筛选：收藏、有二创版本、发布状态
+  const favorite = q.get("favorite"); // "1" 只看收藏；"0" 只看未收藏
+  const hasVersions = q.get("has_versions"); // "1" 只看有二创版本
+  const publishStatus = q.get("publish_status"); // draft | published | archived
 
   let items = getArticles().slice();
   if (category) items = items.filter((a) => a.category === category);
   if (tag) items = items.filter((a) => (a.tags || []).includes(tag));
   if (source) items = items.filter((a) => a.source_name === source);
   if (minQuality !== null) items = items.filter((a) => (a.quality_score ?? 0) >= minQuality);
+  if (favorite === "1") items = items.filter((a) => !!a.favorite);
+  else if (favorite === "0") items = items.filter((a) => !a.favorite);
+  if (hasVersions === "1") items = items.filter((a) => (a.versions || []).length > 0);
+  if (publishStatus && ["draft", "published", "archived"].includes(publishStatus)) {
+    items = items.filter((a) => (a.versions || []).some((v) => (v.publish_status || "draft") === publishStatus));
+  }
   if (keyword) {
     items = items.filter(
       (a) =>
@@ -364,6 +377,11 @@ add("POST", "/articles/:id/view", (p) => {
   if (!a) throw notFound();
   return { view_count: updateArticle(p.id, { view_count: (a.view_count || 0) + 1 }).view_count };
 });
+add("POST", "/articles/:id/favorite", (p) => {
+  const a = toggleFavorite(p.id);
+  if (!a) throw notFound();
+  return { favorite: a.favorite };
+});
 add("POST", "/articles/:id/summarize", async (p, body) => {
   const a = findArticle(p.id);
   if (!a) throw notFound();
@@ -448,6 +466,12 @@ add("POST", "/articles/:id/versions/:vid/activate", (p) => {
   if (!a) throw notFound();
   return a;
 });
+// 标记版本的发布状态（草稿 / 已发布 / 已归档）
+add("POST", "/articles/:id/versions/:vid/publish", (p, body) => {
+  const v = setVersionPublish(p.id, p.vid, body || {});
+  if (!v) throw notFound();
+  return v;
+});
 add("POST", "/articles/:id/originality", (p, body) => {
   const a = findArticle(p.id);
   if (!a) throw notFound();
@@ -504,6 +528,54 @@ add("POST", "/dedup-check", (_p, body) => {
   const nUrl = normalizeUrl(body?.url || "");
   const hit = arts.find((a) => normalizeUrl(a.source_url || "") === nUrl);
   return { duplicate: !!hit, existing: hit ? { id: hit.id, title: hit.title } : null };
+});
+
+// ---------------- 数据导出 / 备份 ----------------
+// 全量快照（JSON）：含文章、二创版本、署名、订阅源，可直接下载备份。
+add("GET", "/export/data", () => snapshot());
+
+// 二创成果批量导出（Markdown）：把每个版本的成稿 + 来源署名拼成一份可归档文档。
+// 可选 status=published 只导出已发布版本；默认导出全部版本。
+add("GET", "/export/markdown", (_p, _b, q) => {
+  const onlyPublished = q.get("status") === "published";
+  const arts = getArticles();
+  const parts = [
+    "# QA News Hub · 二创成果导出",
+    "",
+    `> 导出时间：${new Date().toISOString()}　共 ${arts.length} 篇文章`,
+    "",
+  ];
+  let count = 0;
+  for (const a of arts) {
+    let versions = a.versions || [];
+    if (onlyPublished) versions = versions.filter((v) => v.publish_status === "published");
+    if (!versions.length) continue;
+    parts.push(`---`, "", `## ${a.title}`, "");
+    parts.push(`- 原文：${a.source_url || "站内/手动录入"}`);
+    parts.push(`- 来源：${a.source_name} · ${a.author}`);
+    parts.push(`- 分类：${(getCategories().find((c) => c.id === a.category) || {}).name || a.category}`);
+    if ((a.tags || []).length) parts.push(`- 标签：${a.tags.join(" / ")}`);
+    parts.push("");
+    for (const v of versions) {
+      count++;
+      const label = v.publish_status === "published" ? "已发布" : v.publish_status === "archived" ? "已归档" : "草稿";
+      parts.push(`### 版本：${v.title || "未命名版本"}`);
+      parts.push("");
+      parts.push(`> 状态：${label}${v.publish_platform ? `　平台：${v.publish_platform}` : ""}${v.published_at ? `　发布时间：${v.published_at}` : ""}`);
+      parts.push("");
+      parts.push(v.content || "");
+      parts.push("");
+    }
+    // 署名引用块：即使未在工作台保存署名，也基于原文元数据生成一行默认署名，
+    // 保证导出的成稿始终带合规出处（署名是本产品的法定要求）。
+    const att = a.attribution;
+    const author = att?.author || a.author || "未知";
+    const url = att?.url || a.source_url || "";
+    parts.push(`> 署名：原作者 ${author}${url ? `　原文链接：${url}` : ""}${att?.declare_original ? "　（声明为原创二创）" : ""}${att ? "" : "　（默认署名，未在工作台自定义）"}`);
+    if (att?.note) parts.push(`> ${att.note}`);
+    parts.push("");
+  }
+  return { markdown: parts.join("\n"), article_count: arts.length, version_count: count, only_published: onlyPublished };
 });
 
 // ---------------- 调度：订阅源定时采集 ----------------

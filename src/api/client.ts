@@ -35,7 +35,10 @@ export interface Article {
   attribution?: { author?: string; url?: string; note?: string; declare_original?: boolean } | null;
   // 干净的 Markdown 版本（从 HTML 正文转换而来），二创/查重/复制发布稿都基于它
   content_md?: string;
+  // 收藏（稍后读）
+  favorite?: boolean;
 }
+export type PublishStatus = "draft" | "published" | "archived";
 export interface ArticleVersion {
   id: string;
   title: string;
@@ -47,6 +50,10 @@ export interface ArticleVersion {
   style?: string;
   template?: string;
   protect?: string[];
+  // 发布状态闭环
+  publish_status?: PublishStatus;
+  publish_platform?: string;
+  published_at?: string | null;
 }
 export interface OriginalityResult {
   similarity: number;
@@ -82,6 +89,18 @@ export interface Stats {
   avg_quality: number;
   by_category: Array<Category & { count: number }>;
   by_source: Array<{ name: string; count: number }>;
+}
+export interface ExportDataResult {
+  exported_at: string;
+  version: number;
+  articles: Article[];
+  subscriptions: Subscription[];
+}
+export interface ExportMarkdownResult {
+  markdown: string;
+  article_count: number;
+  version_count: number;
+  only_published: boolean;
 }
 export interface Subscription {
   id: string;
@@ -201,6 +220,9 @@ export const fetchArticles = (
     source?: string;
     min_quality?: number;
     sort?: "latest" | "quality" | "views";
+    favorite?: "1" | "0";
+    has_versions?: "1";
+    publish_status?: PublishStatus;
   } = {}
 ) => {
   const q = new URLSearchParams();
@@ -211,6 +233,7 @@ export const fetchArticles = (
 };
 export const fetchArticle = (id: string) => request<Article>(`/articles/${id}`);
 export const viewArticle = (id: string) => request<{ view_count: number }>(`/articles/${id}/view`, { method: "POST" });
+export const toggleFavorite = (id: string) => request<{ favorite: boolean }>(`/articles/${id}/favorite`, { method: "POST" });
 export const deleteArticle = (id: string) => request<void>(`/articles/${id}`, { method: "DELETE" });
 export const createArticle = (payload: Partial<Article>) =>
   request<Article>("/articles", { method: "POST", body: JSON.stringify(payload) });
@@ -249,6 +272,8 @@ export const deleteVersion = (id: string, vid: string) =>
   request<void>(`/articles/${id}/versions/${vid}`, { method: "DELETE" });
 export const activateVersion = (id: string, vid: string) =>
   request<Article>(`/articles/${id}/versions/${vid}/activate`, { method: "POST" });
+export const setVersionPublish = (id: string, vid: string, payload: { publish_status: PublishStatus; publish_platform?: string }) =>
+  request<ArticleVersion>(`/articles/${id}/versions/${vid}/publish`, { method: "POST", body: JSON.stringify(payload) });
 export const checkOriginality = (id: string, text?: string) =>
   request<OriginalityResult>(`/articles/${id}/originality`, { method: "POST", body: JSON.stringify({ text }) });
 export const translateArticleReq = (id: string) =>
@@ -272,3 +297,8 @@ export const runSubscription = (id: string) =>
   request<{ added: number; skipped: number; low_quality: number; failed: number }>(`/subscriptions/${id}/run`, {
     method: "POST",
   });
+
+// 数据导出 / 备份
+export const exportData = () => request<ExportDataResult>("/export/data");
+export const exportMarkdown = (onlyPublished = false) =>
+  request<ExportMarkdownResult>(`/export/markdown${onlyPublished ? "?status=published" : ""}`);

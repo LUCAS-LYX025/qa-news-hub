@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
-import { Eye, ExternalLink, Sparkles } from "lucide-react";
+import { Eye, ExternalLink, Sparkles, Star, Send } from "lucide-react";
 import type { Article } from "@/api/client";
-import { formatDate } from "@/lib/utils";
+import { formatDate, cn } from "@/lib/utils";
 
 function QualityBadge({ score }: { score?: number | null }) {
   if (score === null || score === undefined) return null;
@@ -18,11 +18,15 @@ export default function ArticleCard({
   article,
   categoryName,
   returnSearch = "",
+  onToggleFavorite,
 }: {
   article: Article;
   categoryName?: string;
   returnSearch?: string;
+  onToggleFavorite?: (id: string) => void;
 }) {
+  const publishedCount = (article.versions || []).filter((v) => v.publish_status === "published").length;
+  const versionCount = (article.versions || []).length;
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 hover:shadow-md transition-shadow">
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mb-2">
@@ -32,6 +36,14 @@ export default function ArticleCard({
         <QualityBadge score={article.quality_score} />
         {article.crawled && (
           <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700">已抓取</span>
+        )}
+        {publishedCount > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 flex items-center gap-1">
+            <Send className="h-3 w-3" /> 已发布 {publishedCount}
+          </span>
+        )}
+        {versionCount > 0 && publishedCount === 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-700">二创 {versionCount}</span>
         )}
         {article.summary_source === "llm" && (
           <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 flex items-center gap-1">
@@ -65,17 +77,32 @@ export default function ArticleCard({
           </span>
           <span>{formatDate(article.published_at)}</span>
         </div>
-        {article.source_url && (
-          <a
-            href={article.source_url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1 text-slate-500 hover:text-amber-600"
-            onClick={(e) => e.stopPropagation()}
-          >
-            原文 <ExternalLink className="h-3 w-3" />
-          </a>
-        )}
+        <div className="flex items-center gap-3">
+          {onToggleFavorite && (
+            <button
+              title={article.favorite ? "取消收藏" : "收藏（稍后读）"}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggleFavorite(article.id); }}
+              className={cn(
+                "flex items-center gap-1 hover:text-amber-600",
+                article.favorite ? "text-amber-500" : "text-slate-400"
+              )}
+            >
+              <Star className={cn("h-3.5 w-3.5", article.favorite && "fill-current")} />
+              {article.favorite ? "已收藏" : "收藏"}
+            </button>
+          )}
+          {article.source_url && (
+            <a
+              href={article.source_url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 text-slate-500 hover:text-amber-600"
+              onClick={(e) => e.stopPropagation()}
+            >
+              原文 <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );
