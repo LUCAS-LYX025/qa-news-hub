@@ -59,6 +59,31 @@ function notFound() {
   throw httpError(404, "资源不存在", "NOT_FOUND");
 }
 
+/**
+ * 列表查询参数解析：非整数一律 400，越界值按约定归一或拒绝。
+ * 避免 NaN 参与 slice / 比较导致「静默返回空列表」「负数取到尾页」这类难排查的问题。
+ */
+function queryInt(raw, name, { fallback, min, max, clampMin = false, clampMax = false } = {}) {
+  if (raw === null || raw === undefined || String(raw).trim() === "") return fallback;
+  const text = String(raw).trim();
+  if (!/^-?\d+$/.test(text)) {
+    throw httpError(400, `参数 ${name} 必须是整数`, "INVALID_QUERY");
+  }
+  let value = Number(text);
+  if (!Number.isSafeInteger(value)) {
+    throw httpError(400, `参数 ${name} 超出有效范围`, "INVALID_QUERY");
+  }
+  if (min !== undefined && value < min) {
+    if (clampMin) return min;
+    throw httpError(400, `参数 ${name} 不能小于 ${min}`, "INVALID_QUERY");
+  }
+  if (max !== undefined && value > max) {
+    if (clampMax) return max;
+    throw httpError(400, `参数 ${name} 不能大于 ${max}`, "INVALID_QUERY");
+  }
+  return value;
+}
+
 // 鉴权
 add("POST", "/auth/login", async (_p, body) => {
   const u = USERS.find((x) => x.username === body?.username);
@@ -128,20 +153,20 @@ add("GET", "/stats", () => {
 
 // 列表
 add("GET", "/articles", (_p, _b, q) => {
-  const page = Number(q.get("page") || "1");
-  const pageSize = Number(q.get("page_size") || "12");
+  const page = queryInt(q.get("page"), "page", { fallback: 1, min: 1, clampMin: true });
+  const pageSize = queryInt(q.get("page_size"), "page_size", { fallback: 12, min: 1, max: 100, clampMax: true });
   const category = q.get("category");
   const keyword = q.get("keyword");
   const tag = q.get("tag");
   const source = q.get("source");
-  const minQuality = q.get("min_quality");
+  const minQuality = queryInt(q.get("min_quality"), "min_quality", { fallback: null, min: 0, max: 100, clampMin: true, clampMax: true });
   const sort = q.get("sort") || "latest";
 
   let items = getArticles().slice();
   if (category) items = items.filter((a) => a.category === category);
   if (tag) items = items.filter((a) => (a.tags || []).includes(tag));
   if (source) items = items.filter((a) => a.source_name === source);
-  if (minQuality) items = items.filter((a) => (a.quality_score ?? 0) >= Number(minQuality));
+  if (minQuality !== null) items = items.filter((a) => (a.quality_score ?? 0) >= minQuality);
   if (keyword) {
     items = items.filter(
       (a) =>
