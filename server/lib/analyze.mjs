@@ -900,17 +900,20 @@ export function originalityScore(a = "", b = "") {
 // ============================================================================
 export function attributionBlock(article = {}, opts = {}) {
   const title = article.title || "（原标题）";
-  const author = article.author || "原作者";
-  const url = article.source_url || "";
+  // 署名表单里可编辑作者 / 链接 / 说明；没提供时才回退到文章自身的元数据
+  const author = (opts.author != null ? opts.author : article.author) || "原作者";
+  const url = (opts.url != null ? opts.url : article.source_url) || "";
   const source = article.source_name || "原文来源";
-  const note = opts.declare_original
+  const extraNote = typeof opts.note === "string" ? opts.note.trim() : "";
+  const declaration = opts.declare_original
     ? "本文在原文基础上做了实质性改写与二次创作，转载请注明出处。"
     : "本文整理自上述来源，仅供学习交流，版权归原作者所有。";
   return [
     "---",
     `> 本文整理自 ${author}《${title}》`,
     url ? `> 原文链接：${url}（来源：${source}）` : `> 来源：${source}`,
-    `> ${note}`,
+    `> ${declaration}`,
+    ...(extraNote ? [`> 授权 / 转载说明：${extraNote}`] : []),
     "",
   ].join("\n");
 }
