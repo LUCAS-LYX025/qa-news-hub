@@ -85,9 +85,9 @@ export default function ArticleDetailPage() {
         <img src={article.cover_image} alt="" className="w-full rounded-xl mt-4 mb-2 max-h-80 object-cover" />
       )}
 
-      {/* 质量分析面板 */}
-      {(article.quality_score !== null || !!article.keywords?.length) && (
-        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+      {/* 质量分析面板：重新摘要 / 重新评分是生成分析数据的入口，
+          即使文章还没有质量分与关键词也必须可用（手动录入的文章就是这种情况）。 */}
+      <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-3">
               {article.quality_score !== null && article.quality_score !== undefined && (
@@ -145,8 +145,7 @@ export default function ArticleDetailPage() {
               </ul>
             </details>
           )}
-        </div>
-      )}
+      </div>
 
       <div className="mt-5">
         {article.content.length > 12000 && !showContent ? (
