@@ -2,7 +2,7 @@
 
 > 一个面向测试 / QA 工程师的资讯聚合与内容再创作工作台。自动从订阅源抓取优质文章，做质量评分、去重、摘要与分类，并提供一套完整的「二创改写 → 原创度查重 → 署名 → 多平台发布」流水线。
 
-> **文档入口：[设计决策](DESIGN.md) · [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全策略](SECURITY.md)**
+> **文档入口：[界面与功能演示](docs/SCREENSHOTS.md) · [设计决策](DESIGN.md) · [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全策略](SECURITY.md)**
 
 <p align="center">
   <img src="https://img.shields.io/badge/React-18-blue" alt="React 18">
@@ -12,7 +12,41 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
 
-**[快速开始](#快速开始)** | [功能](#它能做什么) | [架构](#技术栈) | [API](#api-概览) | [设计决策](DESIGN.md) | [Issues](https://github.com/LUCAS-LYX025/qa-news-hub/issues) | [Releases](https://github.com/LUCAS-LYX025/qa-news-hub/releases)
+**[快速开始](#快速开始)** | [功能演示](#功能演示) | [功能](#它能做什么) | [架构](#技术栈) | [API](#api-概览) | [设计决策](DESIGN.md) | [Issues](https://github.com/LUCAS-LYX025/qa-news-hub/issues) | [Releases](https://github.com/LUCAS-LYX025/qa-news-hub/releases)
+
+---
+
+## 界面预览
+
+![资讯流页面](docs/images/01-feed.png)
+
+<details>
+<summary>更多页面截图</summary>
+
+| 文章详情 | 二创工作台 | 订阅源 |
+| --- | --- | --- |
+| ![文章详情](docs/images/03-detail.png) | ![二创工作台](docs/images/04-rewrite.png) | ![订阅源](docs/images/05-subscriptions.png) |
+
+| 添加资讯 | 分类统计 | 版本列表与发布状态 |
+| --- | --- | --- |
+| ![添加资讯](docs/images/06-submit.png) | ![分类统计](docs/images/07-categories.png) | ![版本列表](docs/images/04b-rewrite-versions.png) |
+
+</details>
+
+---
+
+## 功能演示
+
+下面四个动图演示核心流程，每个功能**做什么、怎么用、看什么**的完整说明见 [界面与功能演示手册](docs/SCREENSHOTS.md)。
+
+| 功能 | 演示 | 说明 |
+| --- | --- | --- |
+| 资讯流筛选与收藏 | ![资讯流演示](docs/images/demo-1-feed.gif) | 分类 / 搜索 / 排序 / 收藏 / 四视图切换 |
+| 单链接抓取入库 | ![抓取演示](docs/images/demo-2-crawl.gif) | 粘贴链接 → 去重评分 → 查看详情 |
+| 二创改写与查重 | ![二创演示](docs/images/demo-3-rewrite.gif) | AI 改写 → 相似度 → 重复片段高亮 |
+| 发布闭环与校准 | ![发布演示](docs/images/demo-4-publish.gif) | 收藏 / 好文校准 / 标记发布 |
+
+> 全部素材来自本地实际运行实例，非设计稿。动图为 GIF，浏览器中直接播放。
 
 ---
 
@@ -336,6 +370,7 @@ GET    /export/markdown                二创成果导出（?status=published �
 | 改质量评分 / 改写 / 查重 / 署名 | `server/lib/analyze.mjs` |
 | 改数据模型 / 持久化 | `server/lib/store.mjs` |
 | 理解「为什么这么设计」 | [DESIGN.md](DESIGN.md) |
+| 看功能截图 / 演示动图 | [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) |
 
 </details>
 
