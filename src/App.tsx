@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/store";
 import AppLayout from "@/components/layout/AppLayout";
 import FeedPage from "@/pages/FeedPage";
@@ -21,13 +21,16 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 
 export default function App() {
   const init = useAuth((s) => s.init);
-  const navigate = useNavigate();
+  const initialized = useAuth((s) => s.initialized);
   useEffect(() => {
     init();
-    // 若缓存了 token 但刷新拿到用户信息前，先放行到首页（刷新成功会回填 session）
-    const cached = localStorage.getItem("qa_news_token");
-    if (!cached) navigate("/login");
-  }, [init, navigate]);
+  }, [init]);
+
+  // token 校验是异步的：在结果回来之前不能让 RequireAuth 误判为未登录，
+  // 否则刷新页面会被踢回登录页（即使 token 仍然有效）。
+  if (!initialized) {
+    return <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-400">加载中…</div>;
+  }
 
   return (
     <Routes>
