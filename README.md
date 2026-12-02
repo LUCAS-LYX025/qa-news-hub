@@ -83,8 +83,30 @@ npm run dev
 npm run build          # 类型检查 + 生产构建
 npm run server         # 独立后端服务（http://localhost:8787）
 npm run check          # TypeScript 类型检查
+npm run test:e2e       # 端到端测试（Playwright，自动拉起 dev server 与夹具站点）
 node server/smoke-test.mjs   # 冒烟测试（需服务已启动）
 ```
+
+### 端到端测试（可选）
+
+E2E 用例位于 `e2e/`，使用 [Playwright](https://playwright.dev)。首次运行需要下载浏览器：
+
+```bash
+npx playwright install chromium   # 首次运行
+npm run test:e2e                  # 全量执行
+npm run test:e2e:report           # 查看 HTML 报告（e2e/report）
+```
+
+框架约定：
+
+| 目录 | 作用 |
+|------|------|
+| `e2e/tests/` | 用例：认证、资讯流、文章详情、二创工作台、采集、订阅源、API 契约、独立后端冒烟 |
+| `e2e/pages/` | 页面对象（POM），把选择器与业务语义隔离开 |
+| `e2e/helpers/` | API 客户端、登录态 fixture、用例数据自动清理 |
+| `e2e/fixtures/site/` | 本地夹具站点，模拟「外部文章站」，让采集/去重用例不依赖公网 |
+
+用例自带数据清理（按登记的 id / 来源前缀回收），可以重复执行；采集相关用例抓取的是本地夹具站点，不依赖第三方站点的可用性与改版节奏。
 
 ### macOS 一键启动（可选）
 
@@ -125,6 +147,12 @@ qa-news-hub/
 │   │   └── store.mjs             # 内存状态 + JSON 持久化、版本管理
 │   ├── data/recommended-sources.json  # 推荐订阅源
 │   └── smoke-test.mjs            # 冒烟测试
+├── e2e/                          # Playwright 端到端测试
+│   ├── tests/                    # 用例
+│   ├── pages/                    # 页面对象
+│   ├── helpers/                  # API 客户端 / 登录态 fixture / 数据清理
+│   └── fixtures/                 # 本地夹具站点（模拟外部文章源）
+├── playwright.config.ts          # E2E 配置（自动拉起 dev server 与夹具站点）
 ├── start-qa-hub.command          # macOS 双击启动器
 ├── enable-autostart.command      # macOS 开机自启注册器
 └── dev-runner.sh                 # 自愈监督器
