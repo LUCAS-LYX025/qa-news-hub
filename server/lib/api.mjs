@@ -16,6 +16,7 @@ import {
   updateSubscription,
   removeSubscription,
   findSubscription,
+  recordSubscriptionRun,
   getArticleVersions,
   addArticleVersion,
   updateArticleVersion,
@@ -226,8 +227,8 @@ add("POST", "/articles/crawl", async (_p, body) => {
     source_name: extracted.source_name,
     published_at: extracted.published_at,
   });
-  if (score < MIN_CRAWL_QUALITY) {
-    throw httpError(422, `文章质量分 ${score}，低于入库门槛 ${MIN_CRAWL_QUALITY} 分，已拒绝保存`, "QUALITY_TOO_LOW");
+  if (score < MIN_CRAWL_QUALITY && !body?.force) {
+    throw httpError(422, `文章质量分 ${score}，低于入库门槛 ${MIN_CRAWL_QUALITY} 分，已拒绝保存。确认要收录可勾选「强制入库」`, "QUALITY_TOO_LOW");
   }
   const { summary, mode } = await summarize(extracted.text, 3);
 
@@ -286,7 +287,7 @@ add("POST", "/articles/crawl-batch", async (_p, body) => {
           source_name: extracted.source_name,
           published_at: extracted.published_at,
         });
-        if (score < MIN_CRAWL_QUALITY) {
+        if (score < MIN_CRAWL_QUALITY && !body?.force) {
           results[i] = { url, status: "failed", reason: `文章质量分 ${score}，低于入库门槛 ${MIN_CRAWL_QUALITY} 分`, code: "QUALITY_TOO_LOW", quality_score: score };
           continue;
         }
@@ -324,7 +325,22 @@ add("POST", "/articles/crawl-batch", async (_p, body) => {
 });
 
 // 订阅源（定时采集）
-add("GET", "/subscriptions", () => getSubscriptions());
+/** 根据最近采集历史计算健康度：成功率、连续失败、是否被自动暂停 */
+function withHealth(sub) {
+  const history = Array.isArray(sub.run_history) ? sub.run_history : [];
+  const okCount = history.filter((h) => h.ok).length;
+  return {
+    ...sub,
+    health: {
+      runs: history.length,
+      successes: okCount,
+      success_rate: history.length ? Math.round((okCount / history.length) * 100) : null,
+      consecutive_failures: sub.consecutive_failures || 0,
+      auto_paused: !!sub.auto_paused,
+    },
+  };
+}
+add("GET", "/subscriptions", () => getSubscriptions().map(withHealth));
 add("POST", "/subscriptions", (_p, body) => {
   const url = (body?.url || "").trim();
   if (!/^https?:\/\//.test(url)) throw httpError(400, "请提供合法的 http(s) 链接", "BAD_URL");
@@ -400,6 +416,26 @@ add("POST", "/articles/:id/rescore", (p) => {
     published_at: a.published_at,
   });
   return updateArticle(p.id, { quality_score: score, quality_reasons: reasons });
+});
+
+// 人工质量校准：标记「好文 / 误判」，可显式覆盖分数。
+// 这是评分可校准的落点：机器给分只是初判，QA 用户的判断最终生效。
+add("POST", "/articles/:id/quality-feedback", (p, body) => {
+  const a = findArticle(p.id);
+  if (!a) throw notFound();
+  const feedback = body?.feedback;
+  if (feedback !== "good" && feedback !== "misjudged" && feedback !== null && feedback !== undefined) {
+    throw httpError(400, "feedback 必须是 good / misjudged / null", "INVALID_FEEDBACK");
+  }
+  const patch = { quality_feedback: feedback ?? null };
+  // 误判且给了目标分：直接修正分数并留痕，便于后续统计与重新评分参考
+  if (feedback === "misjudged" && body?.score !== undefined) {
+    const score = Number(body.score);
+    if (!Number.isFinite(score) || score < 0 || score > 100) throw httpError(400, "score 必须是 0~100 的数字", "INVALID_SCORE");
+    patch.quality_score = Math.round(score);
+    patch.quality_reasons = [...(a.quality_reasons || []), `人工校准：误判，分数调整为 ${Math.round(score)}`];
+  }
+  return updateArticle(p.id, patch);
 });
 
 // ---------------- 二创：AI 改写 / 版本 / 查重 / 署名 ----------------
@@ -481,8 +517,8 @@ add("POST", "/articles/:id/originality", (p, body) => {
       ? body.text
       : versions.find((v) => v.id === a.active_version)?.content || versions[versions.length - 1]?.content || "";
   const base = a.content_md || htmlToMarkdown(a.content || "");
-  const { similarity, similar, flagged } = originalityScore(base, target);
-  return { similarity, similar, flagged, base: "original" };
+  const { similarity, similar, flagged, highlights } = originalityScore(base, target);
+  return { similarity, similar, flagged, base: "original", highlights, checked_text: target };
 });
 add("GET", "/articles/:id/attribution", (p) => {
   const a = findArticle(p.id);
@@ -632,6 +668,9 @@ async function getSubscriptionLinks(sub) {
   return extractLinks(html, sub.url, { limit: (sub.max_per_run || 5) * 4 });
 }
 
+// 连续失败达到该次数自动暂停订阅源，避免失效源每轮都消耗抓取开销
+const AUTO_PAUSE_THRESHOLD = 3;
+
 async function runSubscription(sub) {
   const startedAt = Date.now();
   let added = 0;
@@ -700,21 +739,23 @@ async function runSubscription(sub) {
         failed++;
       }
     }
-    updateSubscription(sub.id, {
-      last_run_at: new Date().toISOString(),
-      last_status: `新增 ${added} / 重复 ${skipped} / 低质 ${lowQuality} / 失败 ${failed}（${Date.now() - startedAt}ms）`,
-      collected_count: (sub.collected_count || 0) + added,
+    const duration = Date.now() - startedAt;
+    const updated = recordSubscriptionRun(sub.id, {
+      ok: true, added, skipped, low_quality: lowQuality, failed, duration_ms: duration,
     });
+    // 采集成功即清除自动暂停标记（手动重试成功后恢复）
+    if (updated?.auto_paused) updateSubscription(sub.id, { auto_paused: false });
     return { added, skipped, low_quality: lowQuality, failed };
   } catch (e) {
-    updateSubscription(sub.id, {
-      last_run_at: new Date().toISOString(),
-      last_status: `失败：${e.message}`,
-    });
+    const duration = Date.now() - startedAt;
+    const updated = recordSubscriptionRun(sub.id, { ok: false, reason: e.message, duration_ms: duration });
+    // 连续失败达阈值：自动暂停，避免失效源每轮空跑
+    if (updated && (updated.consecutive_failures || 0) >= AUTO_PAUSE_THRESHOLD) {
+      updateSubscription(sub.id, { enabled: false, auto_paused: true });
+    }
     throw e;
   }
 }
-
 add("POST", "/subscriptions/:id/run", async (p) => {
   const s = findSubscription(p.id);
   if (!s) throw notFound();

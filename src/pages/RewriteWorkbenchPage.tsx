@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Copy, Sparkles, Save, Check, Trash2, FileText, Link2, ShieldCheck, Languages, Send } from "lucide-react";
-import { Card, Radio, Select, Input, Button, Tabs, Tag, Switch, Space, Empty, Alert, Divider, Popconfirm, Tooltip, message } from "antd";
+import { Card, Radio, Select, Input, Button, Tabs, Tag, Switch, Space, Empty, Alert, Divider, Popconfirm, Tooltip, Modal, message } from "antd";
 import {
   fetchArticle,
   fetchVersions,
@@ -24,6 +24,7 @@ import {
 } from "@/api/client";
 import MarkdownView from "@/components/article/MarkdownView";
 import ChunkedMarkdownView from "@/components/article/ChunkedMarkdownView";
+import { cn } from "@/lib/utils";
 
 const INTENSITY = [
   { label: "轻度润色", value: "light" },
@@ -57,6 +58,64 @@ const copy = (text: string, ok = "已复制到剪贴板") => {
   message.success(ok);
 };
 
+/** 极简行级 diff：返回按行标记 same/add/del 的行序列，供并排对比高亮 */
+function diffLines(oldText: string, newText: string) {
+  const a = oldText.split(/\n/);
+  const b = newText.split(/\n/);
+  const n = a.length;
+  const m = b.length;
+  // LCS  DP
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const left: { text: string; kind: "same" | "del" }[] = [];
+  const right: { text: string; kind: "same" | "add" }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      left.push({ text: a[i], kind: "same" });
+      right.push({ text: b[j], kind: "same" });
+      i++; j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      left.push({ text: a[i], kind: "del" });
+      i++;
+    } else {
+      right.push({ text: b[j], kind: "add" });
+      j++;
+    }
+  }
+  while (i < n) left.push({ text: a[i++], kind: "del" });
+  while (j < m) right.push({ text: b[j++], kind: "add" });
+  return { left, right };
+}
+
+/** 把查重文本按重复片段高亮渲染（下标基于去标点空白后的清洗文本，展示用原文近似对应） */
+function HighlightedText({ text, highlights }: { text: string; highlights: { start: number; end: number; text: string }[] }) {
+  if (!highlights?.length) return <>{text}</>;
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  // 清洗文本与原文下标并不严格一致，这里以清洗文本为展示基准，保证标记位置准确
+  const clean = text.replace(/[\s\p{P}]/gu, "");
+  highlights
+    .slice()
+    .sort((a, b) => a.start - b.start)
+    .forEach((h, i) => {
+      if (h.start > cursor) parts.push(<span key={`t${i}`}>{clean.slice(cursor, h.start)}</span>);
+      parts.push(
+        <mark key={`h${i}`} className="bg-red-200 text-red-900 rounded px-0.5" title="与原文重复的片段">
+          {clean.slice(h.start, h.end)}
+        </mark>
+      );
+      cursor = h.end;
+    });
+  if (cursor < clean.length) parts.push(<span key="tail">{clean.slice(cursor)}</span>);
+  return <>{parts}</>;
+}
+
 /** 判断文本是否以中文为主（与后端 isMostlyChinese 口径一致） */
 const isMostlyChinese = (s: string) => {
   const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
@@ -78,7 +137,14 @@ export default function RewriteWorkbenchPage() {
   const [translationLoaded, setTranslationLoaded] = useState(false);
   const [showSourcePreview, setShowSourcePreview] = useState(false);
   const [showPublishPreview, setShowPublishPreview] = useState(false);
-  const editAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [showOrigDetail, setShowOrigDetail] = useState(false);
+  const [diffVersion, setDiffVersion] = useState<ArticleVersion | null>(null);
+  const editAreaRef = useRef<any>(null);
+  // Ant Design 的 Input.TextArea ref 指向组件实例，原生 textarea 在 resizableTextArea.textArea 下
+  const scrollToEditor = () => {
+    const el = editAreaRef.current?.resizableTextArea?.textArea || editAreaRef.current;
+    el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  };
 
   const [intensity, setIntensity] = useState("medium");
   const [style, setStyle] = useState("csdn");
@@ -248,7 +314,7 @@ export default function RewriteWorkbenchPage() {
         setEditTitle(`${article.title}（中文译本）`);
         setEditorLoaded(true);
         setTranslationLoaded(true);
-        requestAnimationFrame(() => editAreaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+        requestAnimationFrame(() => scrollToEditor());
         message.success(
           r.engine === "free"
             ? "已用免费在线翻译译为中文，可继续二创；英文原文已保留"
@@ -314,7 +380,7 @@ export default function RewriteWorkbenchPage() {
     setEditTitle(title);
     setEditorLoaded(true);
     message.success(ok);
-    requestAnimationFrame(() => editAreaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    requestAnimationFrame(() => scrollToEditor());
   };
 
   return (
@@ -455,19 +521,38 @@ export default function RewriteWorkbenchPage() {
               </Button>
             </div>
             {orig && (
-              <Alert
-                className="mt-2"
-                type={orig.flagged ? "error" : orig.similar ? "warning" : "success"}
-                showIcon
-                message={`与原文相似度 ${orig.similarity}%`}
-                description={
-                  orig.flagged
-                    ? "相似度过高，平台可能判定非原创/洗稿，请加大改写幅度或声明转载。"
-                    : orig.similar
-                    ? "相似度偏高，建议再润色后发布。"
-                    : "相似度可控，可声明原创二创。"
-                }
-              />
+              <>
+                <Alert
+                  className="mt-2"
+                  type={orig.flagged ? "error" : orig.similar ? "warning" : "success"}
+                  showIcon
+                  message={`与原文相似度 ${orig.similarity}%`}
+                  description={
+                    orig.flagged
+                      ? "相似度过高，平台可能判定非原创/洗稿，请加大改写幅度或声明转载。"
+                      : orig.similar
+                      ? "相似度偏高，建议再润色后发布。"
+                      : "相似度可控，可声明原创二创。"
+                  }
+                />
+                {!!orig.highlights?.length && (
+                  <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-medium text-slate-600">
+                        重复片段（{orig.highlights.length} 处，红色高亮）
+                      </span>
+                      <Button type="link" size="small" onClick={() => setShowOrigDetail(!showOrigDetail)}>
+                        {showOrigDetail ? "收起" : "查看"}
+                      </Button>
+                    </div>
+                    {showOrigDetail && (
+                      <div className="max-h-64 overflow-auto text-xs leading-relaxed text-slate-600 whitespace-pre-wrap break-all">
+                        <HighlightedText text={orig.checked_text || editContent || ""} highlights={orig.highlights} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </Card>
 
@@ -496,6 +581,7 @@ export default function RewriteWorkbenchPage() {
                       <Space size={2}>
                         <Tooltip title="设为当前版本"><Button size="small" type={v.id === activeId ? "primary" : "default"} icon={<Check />} onClick={() => onActivate(v.id)} /></Tooltip>
                         <Tooltip title="复制内容"><Button size="small" icon={<Copy />} onClick={() => copy(v.content, "版本内容已复制")} /></Tooltip>
+                        <Tooltip title="与原文对比"><Button size="small" icon={<FileText />} onClick={() => setDiffVersion(v)} /></Tooltip>
                         {v.publish_status === "published" ? (
                           <Tooltip title="回退为草稿"><Button size="small" icon={<Send />} onClick={() => onSetVersionStatus(v.id, "draft")} /></Tooltip>
                         ) : (
@@ -588,6 +674,48 @@ export default function RewriteWorkbenchPage() {
           </Card>
         </div>
       </div>
+
+      <Modal
+        title={`改写前后对比：${diffVersion?.title || ""}`}
+        open={!!diffVersion}
+        onCancel={() => setDiffVersion(null)}
+        footer={null}
+        width="90vw"
+        style={{ maxWidth: 1200 }}
+      >
+        {diffVersion && (() => {
+          const source = article?.content_md || article?.content || "";
+          const d = diffLines(source, diffVersion.content);
+          const lineCls = (kind: string) =>
+            kind === "del" ? "bg-red-50 text-red-700" : kind === "add" ? "bg-emerald-50 text-emerald-700" : "";
+          const mark = (kind: string) =>
+            kind === "del" ? "−" : kind === "add" ? "+" : " ";
+          return (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="text-xs font-medium text-slate-500 mb-1.5">原文（删减标红）</div>
+                <div className="max-h-[60vh] overflow-auto rounded-lg border border-slate-200 text-xs font-mono leading-relaxed">
+                  {d.left.map((l, i) => (
+                    <div key={i} className={cn("px-2 whitespace-pre-wrap break-all", lineCls(l.kind))}>
+                      <span className="select-none text-slate-400 mr-1">{mark(l.kind)}</span>{l.text || " "}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-slate-500 mb-1.5">改写版本（新增标绿）</div>
+                <div className="max-h-[60vh] overflow-auto rounded-lg border border-slate-200 text-xs font-mono leading-relaxed">
+                  {d.right.map((l, i) => (
+                    <div key={i} className={cn("px-2 whitespace-pre-wrap break-all", lineCls(l.kind))}>
+                      <span className="select-none text-slate-400 mr-1">{mark(l.kind)}</span>{l.text || " "}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

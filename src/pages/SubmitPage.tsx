@@ -24,6 +24,7 @@ export default function SubmitPage() {
 
   // crawl
   const [url, setUrl] = useState("");
+  const [force, setForce] = useState(false);
   // batch
   const [urlsText, setUrlsText] = useState("");
   const [batchResult, setBatchResult] = useState<CrawlResultItem[] | null>(null);
@@ -49,7 +50,7 @@ export default function SubmitPage() {
     setMsg(null);
     setLoading(true);
     try {
-      const a = await crawlArticle(url.trim(), category, parsedTags());
+      const a = await crawlArticle(url.trim(), category, parsedTags(), force);
       setMsg({ type: "ok", text: `抓取成功，质量分 ${a.quality_score ?? "-"}：${a.title}` });
       setTimeout(() => navigate(`/article/${a.id}`), 900);
     } catch (err) {
@@ -74,7 +75,7 @@ export default function SubmitPage() {
     }
     setLoading(true);
     try {
-      const r = await crawlBatch(urls, category, parsedTags());
+      const r = await crawlBatch(urls, category, parsedTags(), force);
       setBatchResult(r.results);
       setBatchSummary(r.summary);
       setMsg({
@@ -163,6 +164,10 @@ export default function SubmitPage() {
                 <input className={field} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Playwright, 性能" />
               </div>
             </div>
+            <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer w-fit" title="勾选后即使被识别为列表页、判定重复或质量分低于门槛，也强制收录">
+              <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} className="h-4 w-4 accent-amber-500" />
+              强制入库（忽略列表页 / 去重 / 质量门槛，用于误判纠正）
+            </label>
             <button disabled={loading || !url} className="flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-white font-medium hover:bg-amber-600 disabled:opacity-60">
               {loading && <Loader2 className="h-4 w-4 animate-spin" />} 抓取并入库
             </button>
@@ -195,6 +200,10 @@ export default function SubmitPage() {
                 <input className={field} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="批量采集" />
               </div>
             </div>
+            <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer w-fit" title="勾选后即使被判重复或质量分低于门槛，也强制收录">
+              <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} className="h-4 w-4 accent-amber-500" />
+              强制入库（忽略去重 / 质量门槛）
+            </label>
             <button disabled={loading} className="flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-white font-medium hover:bg-amber-600 disabled:opacity-60">
               {loading && <Loader2 className="h-4 w-4 animate-spin" />} 开始批量抓取
             </button>
