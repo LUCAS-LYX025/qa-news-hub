@@ -148,10 +148,24 @@
 
 ### 环境要求
 
-- Node.js 18+（推荐 20 / 22）
-- npm
+- Node.js 18+（推荐 20 / 22）+ npm　**或**　Docker 20+
 
-### 启动
+### 方式一：Docker 一键启动（推荐）
+
+无需安装 Node，直接运行官方镜像（GHCR）：
+
+```bash
+docker run -d --name qa-news-hub \
+  -p 8787:8787 \
+  -v qa-news-data:/app/server/data \
+  ghcr.io/lucas-lyx025/qa-news-hub:latest
+```
+
+打开 <http://localhost:8787>，用演示账号 `admin-demo` / `1234567890` 登录。数据通过命名卷 `qa-news-data` 持久化，容器重建不丢数据。
+
+> 镜像由 GitHub Actions 在每次打 `v*` tag 时自动构建发布。查看所有版本：[Packages](https://github.com/LUCAS-LYX025/qa-news-hub/pkgs/container/qa-news-hub)
+
+### 方式二：本地源码启动
 
 ```bash
 # 1. 克隆
@@ -176,7 +190,8 @@ npm run dev
 
 ```bash
 npm run build          # 类型检查 + 生产构建
-npm run server         # 独立后端服务（http://localhost:8787）
+npm run start          # 生产模式：单端口同时提供前端与 API（http://localhost:8787）
+npm run server         # 仅后端 API 服务（http://localhost:8787）
 npm run check          # TypeScript 类型检查
 node server/smoke-test.mjs   # 冒烟测试（需服务已启动）
 ```

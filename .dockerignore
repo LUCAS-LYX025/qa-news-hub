@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.github
+e2e
+*.log
+server/data.json
+server/.scheduler.lock
+.env
+.env.*
+README.md
+docs
+.DS_Store
